@@ -1,0 +1,50 @@
+name: Compila Vogata Android e Wear OS
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Vogata-2.0-app-e-sorgenti.zip'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estrai sorgenti originali
+        run: |
+          test -f Vogata-2.0-app-e-sorgenti.zip
+          unzip -q Vogata-2.0-app-e-sorgenti.zip -d source
+          chmod +x source/android/gradlew
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Installa SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Test JavaScript
+        working-directory: source
+        run: node --test tests/*.test.cjs tests/scene/*.mjs
+      - name: Firma condivisa telefono e orologio
+        env:
+          SIGNING_KEY: ${{ secrets.VOGATA_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "$SIGNING_KEY" | base64 -d > "$HOME/.android/debug.keystore"
+          else
+            keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+          fi
+      - name: Compila e testa
+        working-directory: source/android
+        run: ./gradlew --no-daemon :phone:testFreshReleaseUnitTest :phone:assembleFreshRelease :phone:assembleUpdateRelease :wear:assembleFreshRelease :wear:assembleUpdateRelease
+      - name: Pubblica APK della compilazione
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vogata-2.0-Android-WearOS
+          path: |
+            source/android/phone/build/outputs/apk/**/*.apk
+            source/android/wear/build/outputs/apk/**/*.apk
+          if-no-files-found: error
