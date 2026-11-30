@@ -1,4 +1,4 @@
-name: Compila Vogata 2.1.1 Android e Wear OS con firma permanente
+name: Compila Vogata 2.2.0 Android e Wear OS con firma permanente
 on:
   workflow_dispatch:
   push:
@@ -21,13 +21,14 @@ jobs:
           unzip -tq "${archives[0]}"
           unzip -q "${archives[0]}" -d source
           chmod +x source/android/gradlew
+          python3 ci/patch_v22_health.py
       - name: Sincronizza motore 3D nell'app Android e aggiorna versione
         run: |
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/
           cmp source/dist/app/lake-model.js source/android/phone/src/main/assets/lake-model.js
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
-          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 211; versionName = "2.1.1"/' source/android/{phone,wear}/build.gradle.kts
-          grep 'versionCode = 211' source/android/{phone,wear}/build.gradle.kts
+          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 220; versionName = "2.2.0"/' source/android/{phone,wear}/build.gradle.kts
+          grep 'versionCode = 220' source/android/{phone,wear}/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
           for module in ('phone','wear'):
@@ -91,7 +92,7 @@ jobs:
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.1.1-Android-WearOS
+          name: Vogata-2.2.0-Android-WearOS
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
             source/android/wear/build/outputs/apk/**/*.apk
