@@ -5,6 +5,7 @@ on:
     paths:
       - 'Vogata-2.1-remi-corretti-e-materiali*.zip'
       - '.github/workflows/build-android.yml'
+      - 'ci/patch_v*.py'
 permissions:
   contents: read
 jobs:
