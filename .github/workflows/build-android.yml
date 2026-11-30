@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Vogata-2.0-app-e-sorgenti.zip'
+      - 'Vogata-2.0-app-e-sorgenti*.zip'
+      - '.github/workflows/build-android.yml'
 permissions:
   contents: read
 jobs:
@@ -14,8 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Estrai sorgenti originali
         run: |
-          test -f Vogata-2.0-app-e-sorgenti.zip
-          unzip -q Vogata-2.0-app-e-sorgenti.zip -d source
+          shopt -s nullglob
+          archives=(Vogata-2.0-app-e-sorgenti*.zip)
+          if [ "${#archives[@]}" -ne 1 ]; then echo 'Atteso un solo archivio sorgenti Vogata 2.0'; exit 1; fi
+          unzip -tq "${archives[0]}"
+          unzip -q "${archives[0]}" -d source
           chmod +x source/android/gradlew
       - uses: actions/setup-java@v4
         with:
@@ -24,6 +28,9 @@ jobs:
       - uses: android-actions/setup-android@v3
       - name: Installa SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Test JavaScript
         working-directory: source
         run: node --test tests/*.test.cjs tests/scene/*.mjs
