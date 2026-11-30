@@ -49,11 +49,11 @@ jobs:
         run: node --test tests/*.test.cjs tests/scene/*.mjs
       - name: Firma condivisa telefono e orologio
         env:
-          SIGNING_KEY: ${{ secrets.VOGATA_DEBUG_KEYSTORE_B64 }}
+          SIGNING_KEY: ${{ secrets.VOGATA }}
         run: |
           mkdir -p "$HOME/.android"
           if [ -z "$SIGNING_KEY" ]; then
-            echo "::error::Manca il secret VOGATA_DEBUG_KEYSTORE_B64. Nessun APK verrà firmato con una chiave temporanea."
+            echo "::error::Manca il secret VOGATA. Nessun APK verrà firmato con una chiave temporanea."
             exit 1
           fi
           umask 077
