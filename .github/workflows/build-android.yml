@@ -1,4 +1,4 @@
-name: Compila Vogata Android e Wear OS
+name: Compila Vogata 2.1.1 Android e Wear OS con firma permanente
 on:
   workflow_dispatch:
   push:
