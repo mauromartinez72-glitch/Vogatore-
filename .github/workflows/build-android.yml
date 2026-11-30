@@ -26,8 +26,8 @@ jobs:
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/
           cmp source/dist/app/lake-model.js source/android/phone/src/main/assets/lake-model.js
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
-          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 210; versionName = "2.1.0"/' source/android/{phone,wear}/build.gradle.kts
-          grep 'versionCode = 210' source/android/{phone,wear}/build.gradle.kts
+          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 211; versionName = "2.1.1"/' source/android/{phone,wear}/build.gradle.kts
+          grep 'versionCode = 211' source/android/{phone,wear}/build.gradle.kts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -52,18 +52,31 @@ jobs:
           SIGNING_KEY: ${{ secrets.VOGATA_DEBUG_KEYSTORE_B64 }}
         run: |
           mkdir -p "$HOME/.android"
-          if [ -n "$SIGNING_KEY" ]; then
-            printf '%s' "$SIGNING_KEY" | base64 -d > "$HOME/.android/debug.keystore"
-          else
-            keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Manca il secret VOGATA_DEBUG_KEYSTORE_B64. Nessun APK verrà firmato con una chiave temporanea."
+            exit 1
           fi
+          umask 077
+          printf '%s' "$SIGNING_KEY" | base64 -d > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | grep -qi '^805ab6982e6c2ee820ceb55c6e4f5e6eaba0b0bed284d95645dd742ee800850f'
       - name: Compila e testa
         working-directory: source/android
         run: ./gradlew --no-daemon :phone:testFreshReleaseUnitTest :phone:assembleFreshRelease :phone:assembleUpdateRelease :wear:assembleFreshRelease :wear:assembleUpdateRelease
+      - name: Verifica firma di tutti gli APK
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          count=0
+          while IFS= read -r -d '' apk; do
+            "$signer" verify --print-certs "$apk" | grep -qi 'certificate SHA-256 digest: 805ab6982e6c2ee820ceb55c6e4f5e6eaba0b0bed284d95645dd742ee800850f'
+            count=$((count+1))
+          done < <(find source/android/{phone,wear}/build/outputs/apk -name '*.apk' -print0)
+          test "$count" -eq 4
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.1-Android-WearOS
+          name: Vogata-2.1.1-Android-WearOS
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
             source/android/wear/build/outputs/apk/**/*.apk
