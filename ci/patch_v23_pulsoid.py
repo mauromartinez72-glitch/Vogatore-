@@ -103,7 +103,7 @@ p=assets/"pulsoid.js"
 p.write_text('''(function(root){
 "use strict";
 function validPulseUrl(value){
- try{const u=new URL(String(value).trim());return u.protocol==="https:"&&u.host==="pulsoid.net"&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\\\\/widget\\\\/view\\\\/[A-Za-z0-9_-]{8,128}\\\\/?$/.test(u.pathname)?u.href:null}catch(_){return null}
+ try{const u=new URL(String(value).trim());return u.protocol==="https:"&&u.host==="pulsoid.net"&&!u.username&&!u.password&&!u.search&&!u.hash&&new RegExp("^/widget/view/[A-Za-z0-9_-]{8,128}/?$").test(u.pathname)?u.href:null}catch(_){return null}
 }
 function visiblePulse(enabled,hidden,dialog,rect,viewport){return !!(enabled&&!hidden&&!dialog&&viewport>0&&rect.width>0&&rect.height>0)}
 if(typeof module==="object"&&module.exports){module.exports={validPulseUrl,visiblePulse};return}
