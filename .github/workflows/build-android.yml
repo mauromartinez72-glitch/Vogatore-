@@ -28,6 +28,14 @@ jobs:
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
           sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 211; versionName = "2.1.1"/' source/android/{phone,wear}/build.gradle.kts
           grep 'versionCode = 211' source/android/{phone,wear}/build.gradle.kts
+          python3 - <<'PY'
+          from pathlib import Path
+          for module in ('phone','wear'):
+              p=Path('source/android')/module/'build.gradle.kts'
+              s=p.read_text()
+              s=s.replace(' buildTypes {', ' signingConfigs.getByName("debug") { storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" }\n buildTypes {')
+              p.write_text(s)
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,9 +77,16 @@ jobs:
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           count=0
           while IFS= read -r -d '' apk; do
-            "$signer" verify --print-certs "$apk" | grep -qi 'certificate SHA-256 digest: 805ab6982e6c2ee820ceb55c6e4f5e6eaba0b0bed284d95645dd742ee800850f'
+            echo "Verifica: $apk"
+            report=$("$signer" verify --print-certs "$apk")
+            echo "$report"
+            if ! grep -Fiq 'certificate SHA-256 digest: 805ab6982e6c2ee820ceb55c6e4f5e6eaba0b0bed284d95645dd742ee800850f' <<< "$report"; then
+              echo "::error::Certificato APK non corrispondente: $apk"
+              exit 1
+            fi
             count=$((count+1))
           done < <(find source/android/{phone,wear}/build/outputs/apk -name '*.apk' -print0)
+          echo "APK verificati: $count"
           test "$count" -eq 4
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
