@@ -1,4 +1,4 @@
-name: Compila Vogata 2.3.1 Android e Wear OS con firma permanente
+name: Compila Vogata 2.3.2 Android con firma permanente
 on:
   workflow_dispatch:
   push:
@@ -8,6 +8,8 @@ on:
       - 'ci/patch_v*.py'
       - 'ci/thames3d.js'
       - 'ci/thames-media/**'
+      - 'ci/thames-route*'
+      - 'ci/thames-route-media/**'
 permissions:
   contents: read
 jobs:
@@ -27,16 +29,17 @@ jobs:
           python3 ci/patch_v22_health.py
           python3 ci/patch_v23_pulsoid.py
           python3 ci/patch_v231_thames.py
+          python3 ci/patch_v232_route.py
       - name: Sincronizza motore 3D nell'app Android e aggiorna versione
         run: |
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/
           cmp source/dist/app/lake-model.js source/android/phone/src/main/assets/lake-model.js
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
-          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 231; versionName = "2.3.1"/' source/android/{phone,wear}/build.gradle.kts
-          grep 'versionCode = 231' source/android/{phone,wear}/build.gradle.kts
+          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 232; versionName = "2.3.2"/' source/android/phone/build.gradle.kts
+          grep 'versionCode = 232' source/android/phone/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
-          for module in ('phone','wear'):
+          for module in ('phone',):
               p=Path('source/android')/module/'build.gradle.kts'
               s=p.read_text()
               s=s.replace(' buildTypes {', ' signingConfigs.getByName("debug") { storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" }\n buildTypes {')
@@ -76,7 +79,7 @@ jobs:
           keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | grep -qi '^805ab6982e6c2ee820ceb55c6e4f5e6eaba0b0bed284d95645dd742ee800850f'
       - name: Compila e testa
         working-directory: source/android
-        run: ./gradlew --no-daemon :phone:testFreshReleaseUnitTest :phone:assembleFreshRelease :phone:assembleUpdateRelease :wear:assembleFreshRelease :wear:assembleUpdateRelease
+        run: ./gradlew --no-daemon :phone:testFreshReleaseUnitTest :phone:assembleFreshRelease :phone:assembleUpdateRelease
       - name: Verifica firma di tutti gli APK
         run: |
           set -euo pipefail
@@ -91,14 +94,13 @@ jobs:
               exit 1
             fi
             count=$((count+1))
-          done < <(find source/android/{phone,wear}/build/outputs/apk -name '*.apk' -print0)
+          done < <(find source/android/phone/build/outputs/apk -name '*.apk' -print0)
           echo "APK verificati: $count"
-          test "$count" -eq 4
+          test "$count" -eq 2
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.3.1-Android-WearOS
+          name: Vogata-2.3.2-Android
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
-            source/android/wear/build/outputs/apk/**/*.apk
           if-no-files-found: error
