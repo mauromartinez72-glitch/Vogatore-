@@ -1,0 +1,243 @@
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -4,7 +4,7 @@
+ import {makeBoat} from './model3d.js';
+ import {half,rim,bladeCamber} from './lake-model.js';
+ import {makeEnvironment,terrain} from './environment3d.js';
+-import {makeThamesRoute} from './thames-route.js';
++import {makeRiverRoute,riverProfiles} from './thames-route.js';
+ import {makeWildlife} from './wildlife3d.js';
+ import {loadPhotoAssets} from './photo-assets.js';
+ import {makeLakeDetails} from './lake-details.js';
+@@ -30,7 +30,13 @@
+  const hdr=await new RGBELoader().loadAsync(new URL('media/lake-light.hdr',here).href);hdr.mapping=THREE.EquirectangularReflectionMapping;
+  const pmrem=new THREE.PMREMGenerator(renderer);const env=pmrem.fromEquirectangular(hdr);scene.environment=env.texture;scene.environmentIntensity=.42;
+  // Photographic sky only: its hills are cropped out. Actual banks still move in 3D.
+- const photos=await loadPhotoAssets();const thamesRoute=vr?null:await makeThamesRoute().catch(error=>{console.warn('Materiali del Tamigi:',error);return null;});const skyClock={value:0}, river={value:0};photos.sky.wrapS=THREE.RepeatWrapping;
++ const photos=await loadPhotoAssets();
++ const riverRoutes=new Map(vr?[]:(await Promise.all(Object.entries(riverProfiles).map(async ([key,profile])=>{
++  try{return [key,await makeRiverRoute(profile)];}
++  catch(error){console.warn('Materiali dello scenario '+key+':',error);return null;}
++ }))).filter(Boolean));
++ const skyClock={value:0},river={value:0};
++ photos.sky.wrapS=THREE.RepeatWrapping;
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},skyClock},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
+  uniform sampler2D skyPhoto;uniform float skyClock;varying vec3 skyPosition;
+  void main(){
+@@ -68,19 +74,27 @@
+  uniforms.river=river;uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
+  water.material.fragmentShader=configureWaterShader(water.material.fragmentShader);scene.add(water);
+  const boat=await makeBoat();scene.add(boat.group);
+- if(thamesRoute)scene.add(thamesRoute.plane);
++ for(const route of riverRoutes.values())scene.add(route.plane);
+  const filmTexture=await new THREE.TextureLoader().loadAsync(new URL('media/water-film-v6.png',here).href);filmTexture.colorSpace=THREE.SRGBColorSpace;filmTexture.repeat.x=-1;filmTexture.offset.x=1;const waterEffects=makeWaterEffects(scene,boat,{filmTexture});
+  const detailWood=boat.group.children.find(n=>n.isMesh&&n.material?.map)?.material.map||photos.wood;
+  const details=makeLakeDetails({...photos,wood:detailWood},terrain);scene.add(details.group);
+  const existingObjects=new Set(scene.children);
+  const wildlife=makeWildlife(photos,scene,{preview:previewWildlife,seed:previewWildlife?1731:(Math.random()*0x100000000)>>>0,impact:(p,v,s)=>contact.impact(p,v,s)});
+  const wildlifeObjects=scene.children.filter(object=>!existingObjects.has(object));
+- let thamesStart=0,thamesSession=null;
++ let location='lake',activeRoute=null,routeStart=0,routeSession=null;
+  function setLocation(value) {
+-  const urban=value==='thames'&&Boolean(thamesRoute);
+-  if(urban===Boolean(river.value))return urban?'thames':'lake';
+-  if(urban){thamesStart=journey.distance;thamesSession=window.lakeState?.sessionId??null;thamesRoute.update(0,camera.aspect);}
+-  if(thamesRoute)thamesRoute.plane.visible=urban;
++  const next=riverRoutes.get(value)??null;
++  if(next===activeRoute)return location;
++  if(activeRoute)activeRoute.plane.visible=false;
++  activeRoute=next;
++  location=next?value:'lake';
++  const urban=Boolean(next);
++  if(next){
++   routeStart=journey.distance;
++   routeSession=window.lakeState?.sessionId??null;
++   next.update(0,camera.aspect);
++   next.plane.visible=true;
++  }
+   river.value=Number(urban);
+   boat.setSport(urban);
+   sky.visible=!urban;
+@@ -96,8 +110,8 @@
+   hemi.intensity=urban?1.12:.65;
+   sun.color.setHex(urban?0xffead1:0xffefd9);
+   sun.intensity=urban?1.75:3.15;
+-  window.VogataSound?.setLocation(urban?'thames':'lake');
+-  return urban?'thames':'lake';
++  window.VogataSound?.setLocation(location);
++  return location;
+  }
+  let hud=null,hudKey="",setHUD=()=>{};if(vr){const c=document.createElement('canvas');c.width=768;c.height=180;const x=c.getContext('2d'),tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;hud=new THREE.Mesh(new THREE.PlaneGeometry(1.7,.4),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));hud.position.set(0,1.65,5);hud.rotation.y=Math.PI;scene.add(hud);setHUD=(title,subtitle)=>{const key=title+'|'+subtitle;if(key===hudKey)return;hudKey=key;x.clearRect(0,0,768,180);x.fillStyle='rgba(6,34,40,.82)';x.fillRect(0,0,768,180);x.fillStyle='#d8f4de';x.font='38px system-ui';x.fillText(title,24,65);x.font='27px system-ui';x.fillStyle='#c2d9cf';x.fillText(subtitle,24,120);tex.needsUpdate=true};setHUD('Vogata sul lago','Stima sperimentale dal visore')}
+ 
+@@ -118,12 +132,12 @@
+    if(Math.abs(next-renderScale)>.02){renderScale=next;renderer.setPixelRatio(renderScale);}qualityFrames=0;qualityBudget=0;}}
+ 
+   const state=window.lakeState||{};onFrame?.({ms,dt,xrFrame,renderer,camera,rig,state,setHUD});
+-  const distanceDelta=journey.update(dt,state.running,state.visualSpeed??state.speed);if(river.value){
+-   if(state.running&&state.sessionId&&state.sessionId!==thamesSession){
+-    thamesStart=journey.distance-distanceDelta;
+-    thamesSession=state.sessionId;
++  const distanceDelta=journey.update(dt,state.running,state.visualSpeed??state.speed);if(activeRoute){
++   if(state.running&&state.sessionId&&state.sessionId!==routeSession){
++    routeStart=journey.distance-distanceDelta;
++    routeSession=state.sessionId;
+    }
+-   thamesRoute.update(journey.distance-thamesStart,camera.aspect);
++   activeRoute.update(journey.distance-routeStart,camera.aspect);
+   }
+   else{environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
+   const active=state.running&&state.cadence>0;if(active){phase+=dt*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
+@@ -154,7 +168,7 @@
+  }
+  function resize(){if(!renderer.xr.isPresenting){const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;camera.aspect=w/h;updateCameraFov();renderer.setSize(w,h,false)}}
+  addEventListener('resize',resize);if(!manual)renderer.setAnimationLoop(frame);onStatus('ready');
+- return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,thamesAvailable:Boolean(thamesRoute),setLocation,step(dt=1/30,draw=true){renderer.setAnimationLoop(null);frame((last+dt)*1000,null,dt,draw);},dispose(){disposed=true;renderer.setAnimationLoop(null);removeEventListener('resize',resize);details.dispose();wildlife.dispose();thamesRoute?.dispose();waterEffects.dispose();filmTexture.dispose();renderer.dispose();env.dispose();pmrem.dispose();hdr.dispose()},async enterVR(){const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});rig.rotation.y=Math.PI;camera.position.set(0,0,0);await renderer.xr.setSession(session);session.addEventListener('end',()=>{rig.rotation.y=0;camera.position.set(0,1.28,-.18);camera.lookAt(0,.90,5)});return session}};
++ return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,locations:['lake',...riverRoutes.keys()],setLocation,step(dt=1/30,draw=true){renderer.setAnimationLoop(null);frame((last+dt)*1000,null,dt,draw);},dispose(){disposed=true;renderer.setAnimationLoop(null);removeEventListener('resize',resize);details.dispose();wildlife.dispose();for(const route of riverRoutes.values())route.dispose();waterEffects.dispose();filmTexture.dispose();renderer.dispose();env.dispose();pmrem.dispose();hdr.dispose()},async enterVR(){const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});rig.rotation.y=Math.PI;camera.position.set(0,0,0);await renderer.xr.setSession(session);session.addEventListener('end',()=>{rig.rotation.y=0;camera.position.set(0,1.28,-.18);camera.lookAt(0,.90,5)});return session}};
+ }
+ async function startPhone(){const canvas=document.getElementById('scene3d');if(!canvas)return;
+  const selector=document.getElementById('rowingLocation');
+@@ -163,21 +177,22 @@
+  if(selected!=='3d'){
+   document.body.classList.add('graphics-limited');
+   const label=document.getElementById('graphicsState');
+-  if(label)label.textContent='Attiva la grafica dettagliata per scegliere il Tamigi.';
++  if(label)label.textContent='Attiva la grafica dettagliata per scegliere un percorso fluviale.';
+   return;
+  }
+ 
+  try{const scene=await buildScene(canvas);window.__true3d=true;document.body.classList.add('true3d');const label=document.getElementById('graphicsState');window.phoneScene=scene;
+-  if(label)label.textContent=scene.thamesAvailable?'Grafica dettagliata · lago e Tamigi':'Grafica dettagliata · materiali del Tamigi non disponibili';
++  if(label)label.textContent=scene.locations.length>1?'Grafica dettagliata · scenari disponibili':'Grafica dettagliata · materiali dei fiumi non disponibili';
+   function selectLocation(value){
+    const location=scene.setLocation(value);
+    const name=document.getElementById('locationName');
+-   if(name)name.textContent=location==='thames'?'TAMIGI · LONDRA':'LAGO ALPINO';
++   if(name)name.textContent=(riverProfiles[location]?.label??'Lago alpino').toLocaleUpperCase('it-IT');
+    if(selector)selector.value=location;
+    return location;
+   }
+   selectLocation(localStorage.getItem('vogata-location'));
+-  if(selector&&scene.thamesAvailable){
++  if(selector&&scene.locations.length>1){
++   for(const option of selector.options)option.disabled=!scene.locations.includes(option.value);
+    selector.disabled=false;
+    selector.addEventListener('change',()=>localStorage.setItem('vogata-location',selectLocation(selector.value)));
+   }}
+--- a/dist/app/thames-route.js
++++ b/dist/app/thames-route.js
+@@ -1,14 +1,21 @@
+ import * as THREE from './vendor/three.module.js';
+ 
+ // Approximate simulated distances. Each view is reframed as the boat advances.
+-const route=[
++export const riverProfiles={
++ thames:{label:'Tamigi · Londra',meshName:'Percorso panoramico del Tamigi',folder:'thames-route',legs:[
+  {name:'Westminster',file:'westminster',start:0,end:340},
+  {name:'South Bank',file:'south-bank',start:340,end:1470},
+  {name:'Tower Bridge',file:'tower-bridge',start:1470,end:2900},
+-];
++]},
++ seine:{label:'Senna · Parigi',meshName:'Percorso panoramico della Senna',folder:'seine-route',legs:[
++  {name:'Notre-Dame',file:'notre-dame',start:0,end:580,focus:.15},
++  {name:'Pont Alexandre III',file:'alexandre-iii',start:580,end:1940},
++  {name:'Tour Eiffel',file:'tour-eiffel',start:1940,end:3200,focus:-.17},
++ ]}
++};
+ const crossfade=18;
+ 
+-export function thamesView(distance) {
++export function riverView(route,distance) {
+  const d=Math.max(0,Number(distance)||0);
+  const index=route.findIndex(({end})=>d<end);
+  const current=index<0?route.length-1:index;
+@@ -20,10 +27,10 @@
+  return {current,next,blend,zoom:1+.27*progress,name:blend<.5?leg.name:route[next].name};
+ }
+ 
+-export async function makeThamesRoute() {
++export async function makeRiverRoute({legs,folder,meshName}) {
+  const loader=new THREE.TextureLoader();
+- const textures=await Promise.all(route.map(async ({file})=>{
+-  const texture=await loader.loadAsync(new URL('media/thames-route/'+file+'.webp',import.meta.url));
++ const textures=await Promise.all(legs.map(async ({file})=>{
++  const texture=await loader.loadAsync(new URL(`media/${folder}/${file}.webp`,import.meta.url));
+   texture.colorSpace=THREE.SRGBColorSpace;
+   texture.anisotropy=4;
+   return texture;
+@@ -32,7 +39,9 @@
+   city:{value:textures[0]},
+   following:{value:textures[0]},
+   zoom:{value:1},
+-  blend:{value:0}
++  blend:{value:0},
++  offset:{value:0},
++  nextOffset:{value:0}
+  };
+  const geometry=new THREE.PlaneGeometry(1,1);
+  const material=new THREE.ShaderMaterial({
+@@ -53,12 +62,12 @@
+    #include <logdepthbuf_pars_fragment>
+    varying vec2 uvCity;
+    uniform sampler2D city,following;
+-   uniform float zoom,blend;
++   uniform float zoom,blend,offset,nextOffset;
+    void main(){
+     #include <logdepthbuf_fragment>
+     vec2 p=uvCity;
+-    vec2 approaching=vec2((p.x-.5)/zoom+.5,p.y/zoom);
+-    vec4 colour=mix(texture2D(city,approaching),texture2D(following,p),blend);
++    vec2 approaching=vec2((p.x-.5)/zoom+.5+offset,p.y/zoom);
++    vec4 colour=mix(texture2D(city,approaching),texture2D(following,p+vec2(nextOffset,0.)),blend);
+     if(colour.a<.5)discard;
+     gl_FragColor=vec4(colour.rgb,1.);
+     #include <colorspace_fragment>
+@@ -66,7 +75,7 @@
+   `
+  });
+  const plane=new THREE.Mesh(geometry,material);
+- plane.name='Percorso panoramico del Tamigi';
++ plane.name=meshName;
+  plane.rotation.y=Math.PI;
+  plane.visible=false;
+  plane.scale.set(137*(1672/457),137,1);
+@@ -74,7 +83,7 @@
+  return {
+   plane,
+   update(distance,aspect){
+-   const view=thamesView(distance);
++   const view=riverView(legs,distance);
+    const fit=Math.max(1,aspect/1.82);
+    // On very wide screens use a modest horizontal stretch to keep the shore filling the view.
+    plane.scale.x=137*(1672/457)*fit;
+@@ -82,6 +91,9 @@
+    uniforms.following.value=textures[view.next];
+    uniforms.zoom.value=view.zoom;
+    uniforms.blend.value=view.blend;
++   const tight=1-THREE.MathUtils.smoothstep(aspect,1,1.58);
++   uniforms.offset.value=tight*(legs[view.current].focus??0);
++   uniforms.nextOffset.value=tight*(legs[view.next].focus??0);
+    return view;
+   },
+   dispose(){
+--- a/dist/app/index.html
++++ b/dist/app/index.html
+@@ -27,6 +27,6 @@
+ <dialog id="historyPanel"><div class="dialog-head"><h2>I tuoi allenamenti</h2><button class="close" aria-label="Chiudi">×</button></div><div id="historyItems"></div></dialog>
+ <dialog id="privacyPanel"><div class="dialog-head"><h2>I tuoi dati</h2><button class="close" aria-label="Chiudi">×</button></div><p>Testa e spalle vengono analizzate localmente dalla fotocamera. Nessuna immagine viene salvata o inviata. La fotocamera si arresta uscendo dall’app.</p><p>PULSOID mostra nel cruscotto i battiti trasmessi online dal tuo account tramite un widget; il link è salvato localmente e non viene esportato nello storico. Vogata legge inoltre i battiti condivisi da Samsung Health tramite Health Connect, con il tuo consenso, mentre l’app è visibile. Mostra il tempo trascorso dalla misurazione; dati vecchi di 60 secondi non sono mostrati come battiti attuali. Sensori BLE e modulo Wear OS sono alternative.</p><p>Le sessioni sono conservate nella memoria privata del telefono. In questa versione gli allenamenti Vogata rimangono locali e non vengono riscritti in Health Connect, per evitare duplicazioni con la sessione Samsung Health. Puoi revocare i permessi ed eliminare i dati da Health Connect nelle impostazioni Android. Disinstallando l’app elimini l’archivio locale; i dati già salvati in Health Connect vanno eliminati lì.</p><p>La stima da fotocamera e la velocità virtuale non sono misure del vogatore. La demo non viene esportata in Health Connect. Non è un dispositivo medico.</p></dialog>
+ <dialog id="musicPanel"><div class="dialog-head"><div><span class="eyebrow">LA MUSICA DELLA TUA VOGATA</span><h2>Spotify</h2></div><button class="close" aria-label="Chiudi">×</button></div><p>Scegli la musica su Spotify, avviala e torna qui: l’audio può continuare mentre voghi.</p><button id="openSpotify" class="primary spotify-open">Apri Spotify</button><p class="status">Se apri Spotify durante una sessione, la vogata passa in pausa. Al ritorno riattiva la fotocamera o il vogatore e premi Riprendi.</p></dialog>
+-<dialog id="workoutPanel"><div class="dialog-head"><div><span class="eyebrow">SCEGLI LA TUA VOGATA</span><h2>Allenamento</h2></div><button class="close" aria-label="Chiudi">×</button></div><label class="camera-label" for="programSelect">Modalità</label><select id="programSelect"></select><p id="programDescription" class="status"></p><div id="programStages"></div><p class="status">I programmi guidano durata e cadenza. Non regolano la resistenza del vogatore e non impostano zone cardiache o consumo calorico.</p><label class="camera-label" for="soundVolume">Volume ambiente e remi</label><input id="soundVolume" type="range" min="0" max="100" value="55"><p id="soundState" class="status">Registrazioni reali · ambiente naturale e pale sincronizzate. Avvio con Attiva suoni o al primo allenamento.</p><button class="secondary full" type="button" onclick="document.getElementById('audioCredits').showModal()">Crediti audio</button><label class="camera-label" for="rowingLocation">Scenario</label><select id="rowingLocation"><option value="lake">Lago alpino</option><option value="thames">Tamigi · Londra</option></select><label class="camera-label" for="graphicsQuality">Grafica</label><select id="graphicsQuality"><option value="3d">Grafica dettagliata 3D</option><option value="compatible">Compatibile · consumo ridotto</option></select><p id="graphicsState" class="status">Caricamento 3D · la grafica compatibile resta disponibile.</p><button id="questLink" class="secondary full">Versione immersiva Meta Quest</button><p class="status">Quest usa un prototipo WebXR separato. Richiede il Browser del visore e non importa automaticamente Watch o Health Connect.</p></dialog>
+-<dialog id="audioCredits"><div class="dialog-head"><h2>Crediti audio</h2><button class="close" aria-label="Chiudi" onclick="this.closest('dialog').close()">×</button></div><p>Registrazioni reali, estratte e adattate alla scena.</p><p>Ambiente: ForeverFlying · Marlu Lake · CC BY 4.0.</p><p>Remi: Pittigrilli · Oberschleißheim · CC BY-SA 4.0. Campioni derivati distribuiti con la stessa licenza.</p><p>Uccelli di fondo: Akum20 · CC0 1.0.</p><p><a href="audio-credits.html">Fonti, licenze e modifiche</a></p><p><a href="media/thames-route/crediti.html">Crediti visivi del Tamigi</a></p></dialog>
++<dialog id="workoutPanel"><div class="dialog-head"><div><span class="eyebrow">SCEGLI LA TUA VOGATA</span><h2>Allenamento</h2></div><button class="close" aria-label="Chiudi">×</button></div><label class="camera-label" for="programSelect">Modalità</label><select id="programSelect"></select><p id="programDescription" class="status"></p><div id="programStages"></div><p class="status">I programmi guidano durata e cadenza. Non regolano la resistenza del vogatore e non impostano zone cardiache o consumo calorico.</p><label class="camera-label" for="soundVolume">Volume ambiente e remi</label><input id="soundVolume" type="range" min="0" max="100" value="55"><p id="soundState" class="status">Registrazioni reali · ambiente naturale e pale sincronizzate. Avvio con Attiva suoni o al primo allenamento.</p><button class="secondary full" type="button" onclick="document.getElementById('audioCredits').showModal()">Crediti audio</button><label class="camera-label" for="rowingLocation">Scenario</label><select id="rowingLocation"><option value="lake">Lago alpino</option><option value="thames">Tamigi · Londra</option><option value="seine">Senna · Parigi</option></select><label class="camera-label" for="graphicsQuality">Grafica</label><select id="graphicsQuality"><option value="3d">Grafica dettagliata 3D</option><option value="compatible">Compatibile · consumo ridotto</option></select><p id="graphicsState" class="status">Caricamento 3D · la grafica compatibile resta disponibile.</p><button id="questLink" class="secondary full">Versione immersiva Meta Quest</button><p class="status">Quest usa un prototipo WebXR separato. Richiede il Browser del visore e non importa automaticamente Watch o Health Connect.</p></dialog>
++<dialog id="audioCredits"><div class="dialog-head"><h2>Crediti audio</h2><button class="close" aria-label="Chiudi" onclick="this.closest('dialog').close()">×</button></div><p>Registrazioni reali, estratte e adattate alla scena.</p><p>Ambiente: ForeverFlying · Marlu Lake · CC BY 4.0.</p><p>Remi: Pittigrilli · Oberschleißheim · CC BY-SA 4.0. Campioni derivati distribuiti con la stessa licenza.</p><p>Uccelli di fondo: Akum20 · CC0 1.0.</p><p><a href="audio-credits.html">Fonti, licenze e modifiche</a></p><p><a href="media/thames-route/crediti.html">Crediti visivi del Tamigi</a> · <a href="media/seine-route/crediti.html">Crediti visivi della Senna</a></p></dialog>
+ <script src="signals.js"></script><script src="training.js"></script><script src="rowing.js"></script><script src="navigation.js"></script><script src="boat.js"></script><script src="audio-events.js"></script><script src="sound.js"></script><script src="lake.js"></script><script type="module" src="scene3d.js"></script><script src="app.js"></script><script src="pulsoid.js"></script></body></html>
+--- a/dist/app/sound.js
++++ b/dist/app/sound.js
+@@ -38,7 +38,7 @@
+  function setVolume(v){volume=Math.max(0,Math.min(1,Number(v)||0));if(master)master.gain.setTargetAtTime(volume,ctx.currentTime,.05);}
+  document.addEventListener('visibilitychange',()=>{if(ctx){if(document.hidden)ctx.suspend();else if(on)ctx.resume().catch(()=>{});}});
+  function setLocation(location){
+-  urban=location==='thames';
++  urban=location==='thames'||location==='seine';
+   if(ctx){
+    ambientGain.gain.setTargetAtTime(urban?.13:.30,ctx.currentTime,.25);
+    birdGain.gain.setTargetAtTime(urban?0:.14,ctx.currentTime,.25);
