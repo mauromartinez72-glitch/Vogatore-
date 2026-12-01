@@ -7,6 +7,7 @@ import sys
 ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("source")
 ASSETS = ROOT / "dist/app"
 SCENE_MODULE = Path(__file__).with_name("thames3d.js")
+MEDIA = Path(__file__).with_name("thames-media")
 
 
 def replace(text, old, new):
@@ -25,6 +26,10 @@ def edit(filename, changes):
 
 edit("index.html", [
     ('>Vista lago</button>', '>Vista scenario</button>'),
+    ('>ESPLORA IL LAGO</span>', '>ESPLORA</span>'),
+    ('<a href="audio-credits.html">Fonti, licenze e modifiche</a>',
+     '<a href="audio-credits.html">Fonti, licenze e modifiche</a></p>'
+     '<p><a href="media/thames/crediti.html">Crediti fotografici del Tamigi</a>'),
     ('<span>UN MOMENTO PER TE</span>', '<span id="locationName">LAGO ALPINO</span>'),
     ('<label class="camera-label" for="graphicsQuality">',
      '<label class="camera-label" for="rowingLocation">Scenario</label>'
@@ -35,25 +40,28 @@ edit("index.html", [
 
 edit("app.js", [
     ("hidden?'Mostra dati':'Vista lago'", "hidden?'Mostra dati':'Vista scenario'"),
+    ("'ESPLORA IL LAGO'", "'ESPLORA'"),
     ("'Lago vivo · nessun dato simulato'", "'Vogata · nessun dato simulato'"),
 ])
 
 edit("scene3d.js", [
     ("import {makeEnvironment,terrain} from './environment3d.js';",
-     "import {makeEnvironment,terrain} from './environment3d.js';\nimport {makeThames} from './thames3d.js';"),
-    ("const skyClock={value:0};", "const skyClock={value:0}, river={value:0};"),
-    ("skyPhoto:{value:photos.sky},skyClock}", "skyPhoto:{value:photos.sky},skyClock,river}"),
-    ("uniform sampler2D skyPhoto;uniform float skyClock;", "uniform sampler2D skyPhoto;uniform float skyClock;uniform float river;"),
+     "import {makeEnvironment,terrain} from './environment3d.js';\nimport {loadThamesPhotos,makeThames} from './thames3d.js';"),
+    ("const skyClock={value:0};",
+     "const thamesPhotos=vr?null:await loadThamesPhotos().catch(error=>{console.warn('Materiali del Tamigi:',error);return null;});const skyClock={value:0}, river={value:0};"),
+    ("skyPhoto:{value:photos.sky},skyClock}", "skyPhoto:{value:photos.sky},skyClock,river,thamesSky:{value:thamesPhotos?.overcast??photos.sky}}"),
+    ("uniform sampler2D skyPhoto;uniform float skyClock;", "uniform sampler2D skyPhoto;uniform sampler2D thamesSky;uniform float skyClock;uniform float river;"),
     ("  gl_FragColor=vec4(clearSky,1.);",
-     """  vec3 horizon=mix(vec3(.29,.34,.39),vec3(.52,.56,.59),smoothstep(.26,.65,cloudPhoto.r));
-  vec3 overcast=mix(vec3(.53,.58,.61),horizon,smoothstep(.01,.29,d.y));
+     """  vec2 riverUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.5+asin(clamp(d.y,-1.,1.))/3.141592654,.0,1.));
+  vec3 clouds=texture2D(thamesSky,riverUV).rgb;
+  vec3 overcast=mix(vec3(.57,.63,.66),clouds*vec3(.86,.91,.94),smoothstep(-.05,.14,d.y));
   gl_FragColor=vec4(mix(clearSky,overcast,river),1.);"""),
     ("uniforms.strokePoints={value:wakePoints};", "uniforms.river=river;uniforms.strokePoints={value:wakePoints};"),
     (" let hud=null", """ let thames=null,thamesStart=0;
  function setLocation(value) {
-  const urban=value==='thames'&&!vr;
+  const urban=value==='thames'&&Boolean(thamesPhotos);
   if(urban===Boolean(river.value))return urban?'thames':'lake';
-  if(urban&&!thames){thames=makeThames();scene.add(thames.group);}
+  if(urban&&!thames){thames=makeThames(thamesPhotos);scene.add(thames.group);}
   if(urban){thamesStart=journey.distance+65;thames.update(-65,0);}
   if(thames)thames.group.visible=urban;
   river.value=Number(urban);
@@ -90,8 +98,8 @@ edit("scene3d.js", [
  function resize(){"""),
     ("camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize", "camera.aspect=w/h;updateCameraFov();renderer.setSize"),
     ("return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,step",
-     "return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,setLocation,step"),
-    ("details.dispose();wildlife.dispose();", "details.dispose();wildlife.dispose();thames?.dispose();"),
+     "return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,thamesAvailable:Boolean(thamesPhotos),setLocation,step"),
+    ("details.dispose();wildlife.dispose();", "details.dispose();wildlife.dispose();thames?.dispose();Object.values(thamesPhotos??{}).forEach(texture=>texture.dispose());"),
     (" const selected=localStorage.getItem('vogata-quality')||'3d';if(selected!=='3d'){document.body.classList.add('graphics-limited');return;}",
      """ const selector=document.getElementById('rowingLocation');
  const selected=localStorage.getItem('vogata-quality')||'3d';
@@ -105,7 +113,7 @@ edit("scene3d.js", [
 """),
     ("if(label)label.textContent='Grafica dettagliata · lago e barca sportiva';window.phoneScene=scene",
      """window.phoneScene=scene;
-  if(label)label.textContent='Grafica dettagliata · lago e Tamigi';
+  if(label)label.textContent=scene.thamesAvailable?'Grafica dettagliata · lago e Tamigi':'Grafica dettagliata · materiali del Tamigi non disponibili';
   function selectLocation(value){
    const location=scene.setLocation(value);
    const name=document.getElementById('locationName');
@@ -114,7 +122,7 @@ edit("scene3d.js", [
    return location;
   }
   selectLocation(localStorage.getItem('vogata-location'));
-  if(selector){
+  if(selector&&scene.thamesAvailable){
    selector.disabled=false;
    selector.addEventListener('change',()=>localStorage.setItem('vogata-location',selectLocation(selector.value)));
   }"""),
@@ -124,6 +132,7 @@ edit("scene3d.js", [
 edit("water-shader.js", [
     ("uniform float journey;\\n", "uniform float journey;\\nuniform float river;\\n"),
     ("vec2 drift=vec2(time*.12,time*.08);", "vec2 drift=vec2(time*.12,time*.08);\n p.y+=river*time*.42;"),
+    ("(.018*pow(.953,i))", "(.018*pow(.953,i)*mix(1.,1.24,river))"),
     ("vec3 deep=vec3(.002,.035,.041);",
      "vec3 deep=mix(vec3(.002,.035,.041),vec3(.035,.044,.040),river);"),
     ("vec3 shallow=vec3(.007,.105,.101);",
@@ -155,3 +164,8 @@ phone_assets = ROOT / "android/phone/src/main/assets"
 if phone_assets.is_dir():
     for name in ("app.js", "index.html", "scene3d.js", "sound.js", "water-shader.js", SCENE_MODULE.name):
         shutil.copyfile(ASSETS / name, phone_assets / name)
+
+media_output = ASSETS / "media/thames"
+shutil.copytree(MEDIA, media_output, dirs_exist_ok=True)
+if phone_assets.is_dir():
+    shutil.copytree(media_output, phone_assets / "media/thames", dirs_exist_ok=True)

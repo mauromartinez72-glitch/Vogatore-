@@ -8,7 +8,20 @@ const waterloo=780;
 const blackfriars=1435;
 const towerBridge=2450;
 
-export function makeThames() {
+export async function loadThamesPhotos() {
+ const loader=new THREE.TextureLoader();
+ const names=['parliament','elizabeth-tower','county-hall','tower-bridge','embankment','overcast'];
+ const photos=await Promise.all(names.map(async name=>{
+  const texture=await loader.loadAsync(new URL('media/thames/'+name+'.webp',import.meta.url));
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=4;
+  if(name==='overcast')texture.wrapS=THREE.RepeatWrapping;
+  return [name,texture];
+ }));
+ return Object.fromEntries(photos);
+}
+
+export function makeThames(photos) {
  const group=new THREE.Group();
  group.name='Tamigi · Londra';
  const geometry=new THREE.BoxGeometry();
@@ -74,7 +87,26 @@ export function makeThames() {
  const brick=facade('#886955','#ab8c75','#333b42');
  const offices=facade('#98938b','#c0b9a8','#485761');
  const glass=facade('#6d838d','#a0abb0','#354d5a');
- const quarry=0x8c8275, coping=0xb5aa98, roof=0x3e4547, green=0x526e60;
+ function photographed(name,options={}) {
+  const mat=new THREE.MeshStandardMaterial({map:photos[name],roughness:.86,...options});
+  materials.set(name,mat);
+  return mat;
+ }
+ const parliament=photographed('parliament',{alphaTest:.49,side:THREE.DoubleSide});
+ const elizabeth=photographed('elizabeth-tower',{alphaTest:.49,side:THREE.DoubleSide});
+ const county=photographed('county-hall');
+ const bridgeTowers=photographed('tower-bridge');
+ const quarry=photographed('embankment',{color:0xb6aea1});
+ quarry.map.wrapS=quarry.map.wrapT=THREE.RepeatWrapping;
+ quarry.userData.tileMeters=[5.7,5.7];
+ const facadePlane=new THREE.PlaneGeometry(1,1);
+ shapes.push(facadePlane);
+ function frontage(parent,x,y,z,width,height,finish,rotation) {
+  const face=mesh(facadePlane,finish,parent,x,y,z);
+  face.scale.set(width,height,1);
+  face.rotation.y=rotation;
+ }
+ const coping=0xb5aa98, roof=0x3e4547, green=0x526e60;
  const treeGeo=new THREE.IcosahedronGeometry(1,1);
  const lampGeo=new THREE.SphereGeometry(.20,8,6);
  const sphereGeo=new THREE.SphereGeometry(1,12,8);
@@ -82,16 +114,22 @@ export function makeThames() {
 
  function tree(parent,x,z,size,variant) {
   box(parent,x,4.6,z,.42,4.6,.42,0x554539);
-  for(let i=0;i<5;i++){
-   const angle=i*2.39+variant;
-   const crown=mesh(treeGeo,[0x485635,0x53603b,0x606946][(i+variant)%3],parent,x+Math.cos(angle)*size*.38,6.1+size*.22+(i%2),z+Math.sin(angle)*size*.38);
-   crown.scale.set(size*.65,size*.88,size*.62);
-   crown.rotation.y=angle;
+  for(let i=0;i<26;i++){
+   const angle=i*2.39996323+variant,ring=Math.sqrt((i+.5)/26),scale=.52+.09*Math.sin(i*7.7+variant);
+   const crown=mesh(treeGeo,[0x485635,0x596441,0x606946,0x45513b][(i+variant)%4],parent,
+    x+Math.cos(angle)*size*.75*ring,6.2+size*(.40+.25*Math.cos(i*2.6)),z+Math.sin(angle)*size*.80*ring);
+   crown.scale.set(size*scale*.72,size*scale*.67,size*scale*.74);
+   crown.rotation.set(angle*.35,angle,angle*.68);
   }
  }
  function riverwalk(parent,x,z) {
   box(parent,x,1.05,z,3.8,4.1,sectionLength+1,quarry);
   box(parent,x,3.24,z,4.2,.36,sectionLength+1,coping);
+  const waterside=x-Math.sign(x)*1.8;
+  box(parent,waterside,3.87,z,.09,.08,sectionLength+1,0x353c39);
+  box(parent,waterside,3.59,z,.06,.05,sectionLength+1,0x414844);
+  for(let i=0;i<30;i++)box(parent,waterside,3.69,z-87+i*6,.10,.82,.10,0x383c37);
+  for(let i=-1;i<=1;i++)box(parent,waterside-Math.sign(x)*.04,.59,z+i*61,.23,1.10,.30,0x4a4035);
   box(parent,x+Math.sign(x)*8,2.4,z,15.8,1.2,sectionLength+1,0x75746e);
   for(let i=-1;i<=1;i++){
    const postZ=z+i*52;
@@ -108,14 +146,14 @@ export function makeThames() {
    for(let i=0;i<4;i++){
     const blockZ=z-63+i*42;
     const seed=(variant*17+i*11+(side===1?9:0))%23;
-    const landmarkClear=side===1?blockZ>=-65&&blockZ<=155: blockZ>=155&&blockZ<=555;
+    const landmarkClear=side===1?blockZ>=-65&&blockZ<=155: blockZ>=-32&&blockZ<=555;
     if(urbanTail||!landmarkClear){
      const height=12+seed*.82;
      const finish=[brick,offices,glass][seed%3];
      box(parent,x+side*25,3+height/2,blockZ,17+seed*.45,height,24+seed*.3,finish);
      box(parent,x+side*25,3.25+height,blockZ,18+seed*.45,.60,25+seed*.3,coping);
     }
-    if(seed%3===0)tree(parent,x+side*8,blockZ,3+seed*.05,seed);
+    if(seed%3===0||(!urbanTail&&side<0&&blockZ<110&&blockZ>-40))tree(parent,x+side*7,blockZ,3+seed*.05,seed);
    }
   }
  }
@@ -175,50 +213,24 @@ export function makeThames() {
   const part=mesh(spire,color,parent,x,y,z);
   part.scale.set(width*.707,height,depth*.707);
  }
- function clockFace() {
-  const face=document.createElement('canvas');
-  face.width=face.height=256;
-  const ctx=face.getContext('2d');
-  ctx.translate(128,128);
-  ctx.fillStyle='#efe2b7';ctx.beginPath();ctx.arc(0,0,122,0,Math.PI*2);ctx.fill();
-  ctx.strokeStyle='#51472d';ctx.lineWidth=7;ctx.stroke();
-  for(let i=0;i<12;i++){
-   ctx.save();ctx.rotate(i*Math.PI/6);ctx.fillStyle='#332c24';ctx.fillRect(-3,-106,6,14);ctx.restore();
-  }
-  ctx.strokeStyle='#302a23';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(-31,-39);ctx.lineTo(0,0);ctx.lineTo(61,-32);ctx.stroke();
-  const map=new THREE.CanvasTexture(face);map.colorSpace=THREE.SRGBColorSpace;textures.push(map);
-  const finish=new THREE.MeshStandardMaterial({map,transparent:true,alphaTest:.5,roughness:.6});
-  materials.set('clock',finish);
-  return finish;
- }
- const clock=clockFace();
- const disk=new THREE.PlaneGeometry(5.3,5.3);
- shapes.push(disk);
- for(let i=0;i<8;i++){
-  const z=-54+i*24;
-  box(landmarks,bank+12,14,z,17,22,25,limestone);
-  box(landmarks,bank+2.9,22.5,z,.9,4.8,25,coping);
-  pointedRoof(landmarks,bank+13,28,z,17,7,26,roof);
-  for(const dz of [-9,9]){
-   box(landmarks,bank+3.7,17,z+dz,1.1,26,1.25,coping);
-   pointedRoof(landmarks,bank+3.7,31,z+dz,2,4,2,roof);
-  }
- }
+ // The photo receives the main lighting and casts a matching reflection. The body provides thickness at oblique angles.
+ box(landmarks,bank+12,12,30,17,19,194,limestone);
+ box(landmarks,bank+13,23.1,30,12,4,191,roof);
+ frontage(landmarks,bank+3.45,29.8,30,194,55,parliament,-Math.PI/2);
+ box(landmarks,bank+14,31,-28,13,35,15,limestone);
  const towerX=bank+10,towerZ=132;
- box(landmarks,towerX,24,towerZ,10.6,43.5,10.6,limestone);
- for(const x of [-4.75,4.75])for(const z of [-4.75,4.75]){
-  box(landmarks,towerX+x,25,towerZ+z,1,45,1,coping);
-  pointedRoof(landmarks,towerX+x,51,towerZ+z,2.3,6,2.3,roof);
+ box(landmarks,towerX,24,towerZ,10.2,43.5,10.2,limestone);
+ const towerFace=new THREE.PlaneGeometry(12.7,70,1,14);
+ const faceVertices=towerFace.getAttribute('position');
+ for(let i=0;i<faceVertices.count;i++){
+  const y=faceVertices.getY(i)+38.2;
+  const roofSlope=THREE.MathUtils.clamp((y-51)/21,0,1);
+  faceVertices.setZ(i,-5.22*roofSlope);
  }
- box(landmarks,towerX,46.6,towerZ,11.5,7.6,11.5,0xa78c5d);
- for(let side=0;side<4;side++){
-  const angle=side*Math.PI/2;
-  const dial=mesh(disk,clock,landmarks,towerX+Math.sin(angle)*5.77,47,towerZ+Math.cos(angle)*5.77);
-  dial.rotation.y=angle;
- }
- box(landmarks,towerX,51.25,towerZ,12.2,1.3,12.2,coping);
- pointedRoof(landmarks,towerX,61,towerZ,11,18,11,roof);
- box(landmarks,towerX,71,towerZ,.29,5.5,.29,0xa6895d);
+ towerFace.computeVertexNormals();
+ shapes.push(towerFace);
+ mesh(towerFace,elizabeth,landmarks,towerX-5.22,38.2,towerZ).rotation.y=-Math.PI/2;
+ mesh(towerFace,elizabeth,landmarks,towerX,38.2,towerZ-5.22).rotation.y=Math.PI;
 
  function bar(parent,from,to,radius,color) {
   const delta=new THREE.Vector3().subVectors(to,from);
@@ -250,11 +262,25 @@ export function makeThames() {
  }
  for(const x of [-17,17])bar(wheel,new THREE.Vector3(x,-42,-12),new THREE.Vector3(0,0,0),1.25,0xc4c6c3);
  box(wheel,0,0,0,2.2,2.2,3.6,0xc8ccce);
- for(let i=0;i<4;i++)box(landmarks,-bank-20,7.4,220+i*29,23,9,28,limestone);
+ const countyX=-bank-18, countyZ=241;
+ box(landmarks,countyX,12.2,countyZ,25,18.3,140,limestone);
+ frontage(landmarks,countyX+12.55,12.2,countyZ,140,18.3,county,Math.PI/2);
+ for(let i=0;i<5;i++){
+  const z=countyZ-56+i*28;
+  pointedRoof(landmarks,countyX,25,z,27,8.5,28,0x51453c);
+  for(const dz of [-9,9])box(landmarks,countyX+1,30,z+dz,1.4,4.5,1.4,0xab9b82);
+ }
+ for(let i=0;i<3;i++){
+  const z=5+i*30;
+  box(landmarks,-bank-42,14,z,22,22,28,i===1?brick:offices);
+  pointedRoof(landmarks,-bank-42,27,z,23,5,28,roof);
+ }
 
  for(const x of [-35,35]){
   box(landmarks,x,18,towerBridge,12,39,14,limestone);
   box(landmarks,x,38,towerBridge,13,3,15,coping);
+  frontage(landmarks,x,21,towerBridge-7.03,11.3,32,bridgeTowers,Math.PI);
+  frontage(landmarks,x,21,towerBridge+7.03,11.3,32,bridgeTowers,0);
   pointedRoof(landmarks,x,47,towerBridge,13,16,15,roof);
   for(const dx of [-5,5])for(const dz of [-5.5,5.5]){
    box(landmarks,x+dx,35,towerBridge+dz,2.2,15,2.2,coping);
@@ -280,6 +306,7 @@ export function makeThames() {
   traffic.push({boat,x,z,fixed});
  }
  vessel(-34,105,false);
+ vessel(-51,50,true);
  vessel(55,70,true);
  vessel(-53,465,true);
  vessel(34,610,false);
@@ -287,7 +314,7 @@ export function makeThames() {
  // Merge static meshes by material to keep the mirror pass affordable on phones.
  function batch(parent) {
   const byMaterial=new Map();
-  parent.updateWorldMatrix(true,false);
+  parent.updateWorldMatrix(true,true);
   const inverse=parent.matrixWorld.clone().invert();
   for(const child of [...parent.children]){
    if(!child.isMesh)continue;
@@ -296,7 +323,7 @@ export function makeThames() {
   }
   for(const [finish,parts] of byMaterial){
    const positions=[],normals=[],uvs=[];
-   const matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),point=new THREE.Vector3();
+   const matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),point=new THREE.Vector3(),vertex=new THREE.Vector3();
    for(const part of parts){
     const geo=part.geometry;
     const loc=geo.getAttribute('position'),normal=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
@@ -304,9 +331,15 @@ export function makeThames() {
     normalMatrix.getNormalMatrix(matrix);
     for(let i=0;i<(geo.index?.count??loc.count);i++){
      const j=geo.index?geo.index.getX(i):i;
-     point.fromBufferAttribute(loc,j).applyMatrix4(matrix).toArray(positions,positions.length);
+     vertex.fromBufferAttribute(loc,j).applyMatrix4(matrix);
+     vertex.toArray(positions,positions.length);
      point.fromBufferAttribute(normal,j).applyNormalMatrix(normalMatrix).toArray(normals,normals.length);
-     uvs.push(uv.getX(j),uv.getY(j));
+     const tile=finish.userData.tileMeters;
+     if(tile){
+      const alongBank=Math.abs(point.x)>.5;
+      const isTop=Math.abs(point.y)>.5;
+      uvs.push((alongBank?vertex.z:vertex.x)/tile[0],(isTop?vertex.z:vertex.y)/tile[1]);
+     }else uvs.push(uv.getX(j),uv.getY(j));
     }
     parent.remove(part);
    }
