@@ -1,0 +1,258 @@
+--- a/dist/app/app.js
++++ b/dist/app/app.js
+@@ -1,7 +1,7 @@
+ (()=>{
+ 'use strict';
+ const $=id=>document.getElementById(id);let native=false,cameraEnabled=false,cameraTracked=0,cameraLast=0,cameraRate=0;
+-let rowerLast=0,rowerRate=null,rowerPace=null,rowerCount=null,rowerDistance=null,rowerPrevious=null,heartLast=0,heart=null,heartOrigin="Galaxy Watch";
++let rowerLast=0,rowerRateAt=0,rowerPaceAt=0,rowerRate=null,rowerPace=null,rowerCount=null,rowerDistance=null,rowerPrevious=null,heartLast=0,heart=null,heartOrigin="Galaxy Watch";
+ let session=null,running=false,demo=false,lastTick=performance.now(),lastDemoStroke=0,noticeTimer,webRower=null;
+ let program=localStorage.getItem('vogata-program')||'free';let stageKey='',programFinished=false;
+ let history=[];try{history=JSON.parse(localStorage.getItem('vogata-history')||'[]')}catch(e){}
+@@ -10,17 +10,19 @@
+ $('liveState').textContent=text;$('liveState').classList.add('visible');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('liveState').classList.remove('visible'),5500)}
+ function call(method,...args){if(native&&window.Android&&typeof Android[method]==='function'){Android[method](...args);return true}return false}
+ function status(id,text){$(id).textContent=text}
+-function chooseSource(){let now=Date.now();if(demo)return 'demo';if(now-rowerLast<6000&&rowerRate!==null)return 'FTMS';if(cameraEnabled&&now-cameraTracked<2000&&now-cameraLast<8500&&cameraRate>0)return 'camera';return null}
++function chooseSource(){let now=Date.now();if(demo)return 'demo';if(now-rowerLast<6000&&(rowerRate!==null||rowerPace!==null))return 'FTMS';if(cameraEnabled&&now-cameraTracked<2000&&now-cameraLast<8500&&cameraRate>0)return 'camera';return null}
+ function currentSource(){return session?session.source:chooseSource()}
+-function rate(){const s=currentSource(),now=Date.now();if(s==='demo')return 24;if(s==='FTMS')return now-rowerLast<6000?(rowerRate||0):0;return cameraEnabled&&now-cameraTracked<2000&&now-cameraLast<8500?cameraRate:0}
+-function speed(){const s=currentSource();if(s==='FTMS')return Date.now()-rowerLast<6000&&rowerPace>0?1800/rowerPace:null;if(s==='camera')return rate()>0?rate()*.22:0;return s==='demo'?6.4:null}
++function rate(){const s=currentSource(),now=Date.now();if(s==='demo')return 24;if(s==='FTMS')return now-rowerRateAt<6000?(rowerRate||0):0;return cameraEnabled&&now-cameraTracked<2000&&now-cameraLast<8500?cameraRate:0}
++function speed(){const s=currentSource();if(s==='FTMS')return Date.now()-rowerPaceAt<6000&&rowerPace!==null?1800/rowerPace:null;if(s==='camera')return rate()>0?rate()*.22:0;return s==='demo'?6.4:null}
+ function stroke(time){if(!running)return;window.lakeState.strokeAt=time;if(session&&session.source!=='FTMS')session.strokes++}
+ window.nativeEvent=(type,value)=>{
+  if(type==='nativeReady'){native=true;status('hint','Collega il vogatore o attiva la fotocamera per iniziare.');return}
+  if(['bleStatus','cameraStatus','healthStatus','watchStatus'].includes(type)){status(type,value);return}
+  if(type==='notice'){notice(value);return}
+  if(type==='rower'){
+-  rowerLast=Date.now();if(value.cadence!=null)rowerRate=value.cadence;if(value.pace!=null)rowerPace=value.pace;
++  rowerLast=Date.now();
++  if(Number.isFinite(value.cadence)&&value.cadence>=0){rowerRate=value.cadence;rowerRateAt=rowerLast;}
++  if(value.pace!=null){rowerPace=Number.isFinite(value.pace)&&value.pace>0&&value.pace<65535?value.pace:null;rowerPaceAt=rowerLast;}
+   if(value.distance!=null){rowerDistance=value.distance;if(session&&running&&session.source==='FTMS'){
+    if(session.lastMeasured!=null){let delta=rowerDistance-session.lastMeasured;if(delta>=0&&delta<500)session.measuredDistance+=delta}session.lastMeasured=rowerDistance
+   }}
+@@ -29,7 +31,7 @@
+   }rowerPrevious=rowerCount}
+   status('bleStatus','Vogatore FTMS collegato · dati ricevuti');return
+  }
+- if(type==='bleDisconnected'){rowerLast=0;rowerRate=null;rowerPace=null;rowerPrevious=null;return}
++ if(type==='bleDisconnected'){rowerLast=0;rowerRateAt=0;rowerPaceAt=0;rowerRate=null;rowerPace=null;rowerPrevious=null;return}
+  if(type==='cameraList'){const select=$('selfieSelect'),chosen=select.value;select.replaceChildren();const auto=document.createElement('option');auto.value='auto';auto.textContent='Automatica · schermo in uso';select.append(auto);for(const c of value){const o=document.createElement('option');o.value=c.id;o.textContent=c.label;select.append(o)}select.value=[...select.options].some(o=>o.value===chosen)?chosen:'auto';return}
+  if(type==='cameraSelection'){if([...$('selfieSelect').options].some(o=>o.value===value))$('selfieSelect').value=value;return}
+  if(type==='cameraStarted'){cameraEnabled=true;if(value?.selected&&[...$('selfieSelect').options].some(o=>o.value===value.selected))$('selfieSelect').value=value.selected;return}
+@@ -106,7 +108,7 @@
+  const selectedProgram=session?.program||program;const guide=VogataTraining.stage(selectedProgram,session?.activeSeconds||0);$('programGuide').hidden=selectedProgram==='free';status('totalTime',guide.total?' / '+fmt(guide.total):'');status('programStage',guide.name);status('programTarget',guide.done?'Premi Termina per salvare':guide.min?`Obiettivo ${guide.min}–${guide.max} vog/min · ${fmt(guide.remaining||0)}`:'Ritmo libero');$('programProgress').value=guide.progress;status('coursePercent',Math.floor(guide.progress*100)+'%');const valid=s==='demo'||(s==='FTMS'&&now-rowerLast<6000&&rowerRate!==null)||(s==='camera'&&r>0&&now-cameraTracked<2000);const pace=VogataTraining.pace(guide,r,valid,running);$('paceGuide').dataset.state=pace;const msg=guide.done?'Traguardo raggiunto':selectedProgram==='free'?'Ritmo libero':!running?'Pronto / in pausa':!valid?'Cadenza non disponibile':`Obiettivo ${guide.min}–${guide.max} vog/min`;if($('paceMessage').textContent!==msg)status('paceMessage',msg);window.lakeState.course={active:!!session&&selectedProgram!=='free',progress:guide.progress,remaining:Math.max(0,guide.total-(session?.activeSeconds||0)),done:guide.done,selected:selectedProgram!=='free'};
+  if(session&&running&&guide.done&&!programFinished){programFinished=true;pause();notice('Programma completato. Premi Termina per salvare l’allenamento.')}
+  const key=selectedProgram+':'+guide.index;if(session&&running&&key!==stageKey){stageKey=key;status('sessionState',demo?'DEMO · DATI SIMULATI':guide.name.toUpperCase())}
+- window.lakeState.speed=running?(v||0):0;window.lakeState.visualSpeed=running&&r>0?(v??r*.22):0;window.lakeState.cadence=running?r:0;window.lakeState.demo=demo;window.lakeState.cameraMode=s==='camera';
++ window.lakeState.speed=running?(v||0):0;window.lakeState.visualSpeed=running?VogataWorld.visualSpeed(v,r):0;window.lakeState.cadence=running?r:0;window.lakeState.demo=demo;window.lakeState.cameraMode=s==='camera';
+  $('speed').textContent=v===null?'—':v.toFixed(1);$('cadence').textContent=r>0?Math.round(r):s==='FTMS'&&now-rowerLast<6000?'0':'—';
+  const hf=VogataSignals.heartFreshness(heart,heartLast,now,heartOrigin);
+  $('bpm').textContent=hf.show?heart:'—';
+--- a/dist/app/navigation.js
++++ b/dist/app/navigation.js
+@@ -5,9 +5,11 @@
+  const waterExcluded=(x,y,z)=>z>=0&&z<=8.5&&Math.abs(.25-y)<.66&&Math.abs(x)<halfWidth(z)*Math.sqrt(1-((.25-y)/.66)**2)-.006;
+  const shore=(z,side=1)=>{const a=z*Math.PI*2/length;return (side<0?610:780)+150*Math.sin(a+(side<0?.7:-.4))+80*Math.cos(2*a+(side<0?.5:1.4))+35*Math.sin(4*a+side*.8)+11*Math.sin(9*a+side*.6);};
+  const wrap=x=>((x%length)+length)%length;
++ // FTMS can provide speed and cadence independently. Use cadence only when pace is unavailable.
++ const visualSpeed=(speed,cadence)=>Number.isFinite(speed)&&speed>0?speed:Number.isFinite(cadence)&&cadence>0?cadence*.22:0;
+  class Journey{
+   constructor(){this.distance=0;this.speed=0}
+-  update(dt,running,kmh){dt=Math.max(0,Math.min(.1,Number(dt)||0));const target=running?Math.max(0,Math.min(25,Number(kmh)||0))/3.6:0;
++  update(dt,running,kmh){dt=Math.max(0,Math.min(.25,Number(dt)||0));const target=running?Math.max(0,Math.min(25,Number(kmh)||0))/3.6:0;
+    if(!running){this.speed=0;return 0}const before=this.speed;this.speed+=(target-this.speed)*(1-Math.exp(-dt*3));const delta=(before+this.speed)*.5*dt;this.distance+=delta;return delta}
+  }
+  // The inverse boat matrix also accounts for the small roll/bob: the water stays outside the hull.
+@@ -18,6 +20,6 @@
+   float hullWidth = 0.64 * pow(max(0.0, sin(3.14159265359 * (hullZ + 1.0) / 9.55)), 0.58);
+   if (abs(hullPoint.x) < hullWidth * sqrt(1.0 - hullHeight * hullHeight) - 0.006) discard;
+  }`;
+- root.VogataWorld={length,halfWidth,waterExcluded,shore,wrap,Journey,waterMaskShader};
++ root.VogataWorld={length,halfWidth,waterExcluded,shore,wrap,Journey,visualSpeed,waterMaskShader};
+  if(typeof module!=='undefined')module.exports=root.VogataWorld;
+ })(typeof window==='undefined'?globalThis:window);
+--- a/dist/app/lake.js
++++ b/dist/app/lake.js
+@@ -78,8 +78,9 @@
+  if(gl){try{function shader(type,s){let x=gl.createShader(type);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x}
+  program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);let buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);let a=gl.getAttribLocation(program,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);ut=gl.getUniformLocation(program,'time');ur=gl.getUniformLocation(program,'resolution');ud=gl.getUniformLocation(program,'travel');ue=gl.getUniformLocation(program,'effort');
+  }catch(e){console.error('Lake renderer',e);canvas.style.background='linear-gradient(#70a4c4 0%,#b1cbd3 43%,#355e65 44%,#195565 60%,#12343d)';program=null}}
+- function frame(ms){const dt=Math.min(.05,(ms-last)/1000||.016);last=ms;
+-  if(state.running&&state.cadence>0){phase+=dt*state.cadence/60;if(state.strokeAt&&state.strokeAt!==previousStroke){phase=0;previousStroke=state.strokeAt}travel+=dt*(state.visualSpeed??state.speed)/3.6}
++ function frame(ms){const dt=last?Math.min(.25,(ms-last)/1000):.016;last=ms;
++  if(state.running&&state.cadence>0){phase+=dt*state.cadence/60;if(state.strokeAt&&state.strokeAt!==previousStroke){phase=0;previousStroke=state.strokeAt}}
++  if(state.running)travel+=dt*(state.visualSpeed??state.speed)/3.6;
+   state.phase=phase;
+   if(!window.__true3d&&gl&&program){gl.uniform2f(ur,canvas.width,canvas.height);gl.uniform1f(ut,ms/1000);gl.uniform1f(ud,travel);gl.uniform1f(ue,state.running?Math.min(1,state.cadence/30):0);gl.drawArrays(gl.TRIANGLES,0,6)}
+   if(!window.__true3d){softwareLake(ms/1000);window.renderRowingBoat?.(ms,phase,state);}requestAnimationFrame(frame);
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -74,7 +74,7 @@
+  uniforms.river=river;uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
+  water.material.fragmentShader=configureWaterShader(water.material.fragmentShader);scene.add(water);
+  const boat=await makeBoat();scene.add(boat.group);
+- for(const route of riverRoutes.values())scene.add(route.plane);
++ for(const route of riverRoutes.values())scene.add(route.plane,route.markers.group);
+  const filmTexture=await new THREE.TextureLoader().loadAsync(new URL('media/water-film-v6.png',here).href);filmTexture.colorSpace=THREE.SRGBColorSpace;filmTexture.repeat.x=-1;filmTexture.offset.x=1;const waterEffects=makeWaterEffects(scene,boat,{filmTexture});
+  const detailWood=boat.group.children.find(n=>n.isMesh&&n.material?.map)?.material.map||photos.wood;
+  const details=makeLakeDetails({...photos,wood:detailWood},terrain);scene.add(details.group);
+@@ -85,7 +85,7 @@
+  function setLocation(value) {
+   const next=riverRoutes.get(value)??null;
+   if(next===activeRoute)return location;
+-  if(activeRoute)activeRoute.plane.visible=false;
++  if(activeRoute){activeRoute.plane.visible=false;activeRoute.markers.group.visible=false;}
+   activeRoute=next;
+   location=next?value:'lake';
+   const urban=Boolean(next);
+@@ -94,6 +94,7 @@
+    routeSession=window.lakeState?.sessionId??null;
+    next.update(0,camera.aspect);
+    next.plane.visible=true;
++   next.markers.group.visible=true;
+   }
+   river.value=Number(urban);
+   boat.setSport(urban);
+@@ -125,22 +126,27 @@
+  let clock=0,phase=0,lastStroke=0,last=0;
+  const smooth={angle:.52,height:.19,feather:Math.PI/2,drive:false};
+  let disposed=false,qualityFrames=0,qualityBudget=0;
+- function frame(ms,xrFrame,manualDt=null,draw=true){if(disposed)return;const t=ms/1000,dt=manualDt??(last?Math.min(.05,t-last):1/60);last=t;clock+=dt;skyClock.value=clock;
+-  if(!manual&&!vr&&dt>0){qualityFrames++;qualityBudget+=dt;if(qualityFrames>=180){const average=qualityBudget/qualityFrames;let next=renderScale;
++ function frame(ms,xrFrame,manualDt=null,draw=true){if(disposed)return;const t=ms/1000,elapsed=manualDt??(last?Math.min(.25,Math.max(0,t-last)):1/60),dt=Math.min(.05,elapsed);last=t;clock+=elapsed;skyClock.value=clock;
++  if(!manual&&!vr&&dt>0){qualityFrames++;qualityBudget+=elapsed;if(qualityFrames>=180){const average=qualityBudget/qualityFrames;let next=renderScale;
+    if(average>.026&&renderScale>1)next=Math.max(1,renderScale*.85);
+    else if(average<.018&&renderScale<maxPixelRatio)next=Math.min(maxPixelRatio,renderScale*1.08);
+    if(Math.abs(next-renderScale)>.02){renderScale=next;renderer.setPixelRatio(renderScale);}qualityFrames=0;qualityBudget=0;}}
+ 
+   const state=window.lakeState||{};onFrame?.({ms,dt,xrFrame,renderer,camera,rig,state,setHUD});
+-  const distanceDelta=journey.update(dt,state.running,state.visualSpeed??state.speed);if(activeRoute){
++  const distanceDelta=journey.update(elapsed,state.running,state.visualSpeed??state.speed);if(activeRoute){
+    if(state.running&&state.sessionId&&state.sessionId!==routeSession){
+     routeStart=journey.distance-distanceDelta;
+     routeSession=state.sessionId;
+    }
+-   activeRoute.update(journey.distance-routeStart,camera.aspect);
++   activeRoute.update(journey.distance-routeStart,camera.aspect,clock);
+   }
+   else{environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
+-  const active=state.running&&state.cadence>0;if(active){phase+=dt*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
++  const active=state.running&&state.cadence>0;if(active){phase+=elapsed*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
++  const propulsion=Math.min(1,journey.speed/2);
++  if(!vr){
++   camera.position.x=Math.sin(phase*Math.PI*2)*.018*propulsion;
++   camera.position.y=1.28+Math.sin(phase*Math.PI*4)*.009*propulsion;
++  }
+   let target=window.RowingGeometry.pose(phase,active);
+   if(active&&state.cameraMode&&state.motion&&Date.now()-state.motionAt<700&&state.motion.calibrated&&state.motion.quality>.15){const drive=state.motion.direction<0,sweep=1-state.motion.position;target={angle:.68-1.3*sweep,height:drive?-.11:.19,feather:drive?0:Math.PI/2,drive}}
+   const k=1-Math.exp(-dt*14);for(const key of ['angle','height','feather'])smooth[key]+=(target[key]-smooth[key])*k;smooth.drive=target.drive;
+--- a/dist/app/thames-route.js
++++ b/dist/app/thames-route.js
+@@ -3,28 +3,62 @@
+ // Approximate simulated distances. Each view is reframed as the boat advances.
+ export const riverProfiles={
+  thames:{label:'Tamigi · Londra',meshName:'Percorso panoramico del Tamigi',folder:'thames-route',legs:[
+- {name:'Westminster',file:'westminster',start:0,end:340},
+- {name:'South Bank',file:'south-bank',start:340,end:1470},
+- {name:'Tower Bridge',file:'tower-bridge',start:1470,end:2900},
++ {name:'Westminster',file:'westminster',start:0,end:170},
++ {name:'South Bank',file:'south-bank',start:170,end:390},
++ {name:'Tower Bridge',file:'tower-bridge',start:390,end:650},
+ ]},
+  seine:{label:'Senna · Parigi',meshName:'Percorso panoramico della Senna',folder:'seine-route',legs:[
+-  {name:'Notre-Dame',file:'notre-dame',start:0,end:580,focus:.15},
+-  {name:'Pont Alexandre III',file:'alexandre-iii',start:580,end:1940},
+-  {name:'Tour Eiffel',file:'tour-eiffel',start:1940,end:3200,focus:-.17},
++  {name:'Notre-Dame',file:'notre-dame',start:0,end:170,focus:.15},
++  {name:'Pont Alexandre III',file:'alexandre-iii',start:170,end:390},
++  {name:'Tour Eiffel',file:'tour-eiffel',start:390,end:650,focus:-.17},
+  ]}
+ };
+ const crossfade=18;
+ 
+ export function riverView(route,distance) {
+- const d=Math.max(0,Number(distance)||0);
++ const d=Math.max(0,Number(distance)||0)%route.at(-1).end;
+  const index=route.findIndex(({end})=>d<end);
+  const current=index<0?route.length-1:index;
+- const next=Math.min(current+1,route.length-1);
++ const next=(current+1)%route.length;
+  const leg=route[current];
+  // A slow approach preserves the horizon between the two views.
+  const progress=THREE.MathUtils.clamp((d-leg.start)/(leg.end-leg.start),0,1);
+- const blend=current===next?0:THREE.MathUtils.smoothstep(d,leg.end-crossfade,leg.end);
+- return {current,next,blend,zoom:1+.27*progress,name:blend<.5?leg.name:route[next].name};
++ const blend=THREE.MathUtils.smoothstep(d,leg.end-crossfade,leg.end);
++ return {current,next,blend,zoom:1+.46*progress*(2-progress),name:blend<.5?leg.name:route[next].name};
++}
++
++// Small buoys near the boat provide visible parallax at real training speeds.
++function makeRiverMarkers(){
++ const positions=[
++  [-9,36,0xa8553e],[13,70,0x557253],[-14,112,0xa8553e],[10,154,0x557253]
++ ];
++ const group=new THREE.Group();
++ group.name='Boe sul percorso fluviale';group.visible=false;
++ const body=new THREE.SphereGeometry(1,16,10);
++ const top=new THREE.CylinderGeometry(.047,.075,.22,10);
++ const markers=positions.map(([x,z,colour])=>{
++  const buoy=new THREE.Group();
++  const paint=new THREE.MeshStandardMaterial({color:colour,roughness:.71,metalness:.08});
++  const base=new THREE.Mesh(body,paint);base.scale.set(.29,.30,.29);base.position.y=.12;
++  const cap=new THREE.Mesh(top,paint);cap.position.y=.48;
++  buoy.add(base,cap);group.add(buoy);
++  return {x,z,buoy,paint};
++ });
++ const length=176, behind=16;
++ return {
++  group,
++  update(distance,time){
++   for(const {x,z,buoy} of markers){
++    const along=((z-distance+behind)%length+length)%length-behind;
++    buoy.position.set(x,.04*Math.sin(time*1.6+z),along);
++    buoy.rotation.z=.09*Math.sin(time*1.25+z);
++   }
++  },
++  dispose(){
++   for(const {paint} of markers)paint.dispose();
++   body.dispose();top.dispose();
++  }
++ };
+ }
+ 
+ export async function makeRiverRoute({legs,folder,meshName}) {
+@@ -66,7 +100,8 @@
+    void main(){
+     #include <logdepthbuf_fragment>
+     vec2 p=uvCity;
+-    vec2 approaching=vec2((p.x-.5)/zoom+.5+offset,p.y/zoom);
++    float bankDepth=1.+(zoom-1.)*(.72+.65*abs(p.x-.5)+.32*(1.-p.y));
++    vec2 approaching=vec2((p.x-.5)/bankDepth+.5+offset,p.y/zoom);
+     vec4 colour=mix(texture2D(city,approaching),texture2D(following,p+vec2(nextOffset,0.)),blend);
+     if(colour.a<.5)discard;
+     gl_FragColor=vec4(colour.rgb,1.);
+@@ -80,9 +115,11 @@
+  plane.visible=false;
+  plane.scale.set(137*(1672/457),137,1);
+  plane.position.set(0,137*.5-2.8,215);
++ const markers=makeRiverMarkers();
+  return {
+-  plane,
+-  update(distance,aspect){
++  plane,markers,
++  update(distance,aspect,time=0){
++   markers.update(distance,time);
+    const view=riverView(legs,distance);
+    const fit=Math.max(1,aspect/1.82);
+    // On very wide screens use a modest horizontal stretch to keep the shore filling the view.
+@@ -97,6 +134,7 @@
+    return view;
+   },
+   dispose(){
++   markers.dispose();
+    geometry.dispose();
+    material.dispose();
+    for(const texture of textures)texture.dispose();
