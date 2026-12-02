@@ -22,13 +22,15 @@ export async function makeBridgeRoute(location) {
  const loader=new THREE.TextureLoader();
  const images=['media/thames/embankment.webp',london?'media/paris-3d/ciel-du-tamigi.webp':'media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
   'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map(name=>`media/paris-3d/${name}.webp`)];
- const [bankTextures,bridgeTextures,landmark]=await Promise.all([
+ const [bankTextures,bridgeTextures,landmark,facadeTextures]=await Promise.all([
   Promise.all(images.map(name=>loadTexture(name,true))),
   Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
    name,await loadTexture(`media/paris-3d/bridge-${name}-color.webp`,true,true),
    await loadTexture(`media/paris-3d/bridge-${name}-surface.webp`,false,true),
   ])),
   loadTexture(london?'media/paris-3d/elizabeth-tower.webp':'media/paris-3d/tour-eiffel.webp',true),
+  Promise.all((london?['westminster-span-0','westminster-span-1','westminster-span-2']:['alexandre-relief'])
+   .map(name=>loadTexture(`media/paris-3d/${name}.webp`,true))),
  ]);
  async function loadTexture(path,color, repeat=false){
   const texture=await loader.loadAsync(new URL(path,import.meta.url));
@@ -130,6 +132,31 @@ export async function makeBridgeRoute(location) {
   return beam;
  }
 
+ // The photographed iron follows the opening in the modeled structure.
+ // Each stripe is rendered in world space and participates in the water reflection.
+ function facingStrip(parent,finish,x,width,z,bottom,top){
+  const pos=[],uv=[],tri=[];
+  const columns=48;
+  for(let i=0;i<=columns;i++){
+   const u=i/columns, localX=(u-.5)*width;
+   pos.push(x+localX,bottom(localX),z,x+localX,top(localX),z);
+   const texU=z<0?1-u:u;
+   uv.push(texU,0,texU,1);
+   if(i<columns){const n=i*2;tri.push(n,n+2,n+1,n+1,n+2,n+3);}
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(tri);
+  geo.computeVertexNormals();
+  geometries.push(geo);
+  return part(parent,geo,finish,0,0,0);
+ }
+ const photoFaces=facadeTextures.map(map=>new THREE.MeshBasicMaterial({
+  map,side:THREE.DoubleSide,toneMapped:false,alphaTest:london?0:.45,
+ }));
+ materials.push(...photoFaces);
+
  // Closed meshes for the deck and ribs; the ellipse below is an open navigable passage.
  function archSolid(span,zMin,zMax,bottom,top){
   const position=[],uv=[];
@@ -207,6 +234,9 @@ export async function makeBridgeRoute(location) {
  }
 
  if(!london){
+  const paleFascia=bridgeFinish('paint',{color:0xf0eee3,roughness:.72,metalness:.20,
+   emissive:0xcfcbc0,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.39});
+  materials.push(paleFascia);
   for(const x of [-49,49])tiledBlock(deck,masonry,x,2.38,0,6.1,7.96,bridgeDepth+.76);
   box(deck,paintedSteel,0,8.52,0,bridgeWidth,.26,bridgeDepth).castShadow=true;
   // Fifteen cast-steel ribs and transverse bracing are visible from the river.
@@ -227,16 +257,23 @@ export async function makeBridgeRoute(location) {
    const z=side*bridgeDepth/2;
    part(deck,archSolid(archSpan,z-.25,z+.25,x=>archHeight(x)-.34,x=>archHeight(x)+.38),paintedSteel,0,0,0);
    part(deck,archSolid(archSpan,z-.29,z+.29,x=>archHeight(x)-.24,x=>archHeight(x)-.15),structuralIron,0,0,0);
-   box(deck,paintedSteel,0,8.43,z,bridgeWidth,.36,.53);
-   box(deck,dark,0,9.82,z,bridgeWidth,.095,.16);
-   box(deck,structuralIron,0,8.94,z,bridgeWidth,.088,.12);
-   for(let x=-50;x<=50;x+=1.13)box(deck,structuralIron,x,9.36,z,.072,.91,.095);
+   box(deck,paleFascia,0,8.56,z,bridgeWidth,.24,.63);
+   const fascia=archSolid(archSpan,z+side*.26-.09,z+side*.26+.09,
+    x=>archHeight(x)-.27,()=>8.46);
+   part(deck,fascia,paleFascia,0,0,0);
+   box(deck,paleFascia,0,9.77,z,bridgeWidth,.11,.21);
+   box(deck,paleFascia,0,8.94,z,bridgeWidth,.15,.23);
+   for(let x=-50;x<=50;x+=.82){
+    part(deck,peg,paleFascia,x,9.31,z,.088,.60,.088);
+    part(deck,ball,paleFascia,x,9.30,z,.10,.245,.10);
+   }
    for(let x=-47;x<=47;x+=1.05){
     const y=archHeight(x)+.14;
     part(deck,ball,structuralIron,x,y,z+side*.263,.045,.045,.027);
    }
    for(let x=-44;x<=44;x+=4.4){
-    const y=archHeight(x)+.32,zFace=z+side*.32;
+    if(Math.abs(x)<6)continue;
+    const y=archHeight(x)+.32,zFace=z+side*.39;
     rail(deck,paintedSteel,x-.32,y,zFace,x-.32,8.35,zFace,.13);
     part(deck,ball,gilding,x,y,zFace,.18,.16,.07);
     for(const direction of [-1,1]){
@@ -244,11 +281,7 @@ export async function makeBridgeRoute(location) {
      rail(deck,gilding,x+direction*.45,y-.12,zFace,x+direction*.87,y+.08,zFace,.078);
     }
    }
-   for(const direction of [-1,1]){
-    const scroll=part(deck,ball,gilding,direction*.60,8.22,z+side*.42,.63,.24,.14);
-    scroll.rotation.z=direction*.32;
-   }
-   part(deck,ball,gilding,0,8.42,z+side*.46,.34,.39,.19);
+   facingStrip(deck,photoFaces[0],0,11.4,z+side*.49,()=>7.33,()=>10.87);
   }
  }
  function streetlamp(parent,x,y,z,ornate=false){
@@ -268,21 +301,27 @@ export async function makeBridgeRoute(location) {
   const green=bridgeFinish('paint',{color:0x79977d,emissive:0x58755e,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.24,metalness:.24,roughness:.72,envMapIntensity:.47});
   materials.push(green);
   const halfSpan=bridgeWidth/14;
+  deck.scale.z=2/3;
   for(let n=-3;n<=3;n++){
    const x=n*halfSpan*2;
    const curve=u=>1.15+4.72*Math.sqrt(Math.max(0,1-(u/halfSpan)**2));
    box(deck,green,x,6.65,0,halfSpan*2,.24,bridgeDepth).castShadow=true;
-   for(const z of [-11.9,-8,-4,0,4,8,11.9]){
-    part(deck,archSolid(halfSpan,z-.16,z+.16,u=>curve(u)-.14,()=>6.52),green,x,0,0).castShadow=true;
-   }
-   for(const z of [-12.15,12.15]){
-    part(deck,archSolid(halfSpan,z-.19,z+.19,u=>curve(u)-.15,u=>curve(u)+.30),green,x,0,0);
-    for(let n=0;n<16;n++){
-     const offset=(n-7.5)*halfSpan/8;
+   // Curved members and cross-bracing sit below the road deck and behind the face.
+   for(const z of [-10.8,-7.2,-3.6,0,3.6,7.2,10.8]){
+    part(deck,archSolid(halfSpan,z-.19,z+.19,u=>curve(u)-.14,u=>curve(u)+.30),green,x,0,0).castShadow=true;
+    for(const offset of [-5.4,-3.1,0,3.1,5.4]){
      const y=curve(offset)+.28;
-     rail(deck,green,x+offset,y,z,x+offset,6.57,z,.105);
-     part(deck,ball,coping,x+offset,curve(offset)+.06,z+Math.sign(z)*.195,.044,.044,.022);
+     box(deck,green,x+offset,(y+6.53)/2,z,.135,Math.max(.05,6.53-y),.12);
     }
+   }
+   for(const offset of [-5,-2.5,0,2.5,5]){
+    const y=curve(offset)+.21;
+    box(deck,structuralIron,x+offset,y,0,.12,.17,bridgeDepth);
+   }
+   for(const sign of [-1,1]){
+    const z=sign*12.21;
+    facingStrip(deck,photoFaces[((n%3)+3)%3],x,halfSpan*2,z,u=>curve(u)-.13,()=>6.76);
+    part(deck,archSolid(halfSpan,z-.13,z+.13,u=>curve(u)-.18,u=>curve(u)-.055),green,x,0,0);
    }
   }
   for(let n=-3.5;n<=3.5;n++){
@@ -628,7 +667,7 @@ export async function makeBridgeRoute(location) {
   }
  }
  merge(deck);merge(downstream);merge(additional);
- const crossings=[[deck,bridgeDepth*.5],[additional,london?6.2:3.6],[downstream,6.8]];
+ const crossings=[[deck,bridgeDepth*.5*deck.scale.z],[additional,london?6.2:3.6],[downstream,6.8]];
  const sections=Array.from({length:8},(_,index)=>embankment(index+1));
  sections.forEach(({segment,background,houses})=>{merge(segment);merge(background);merge(houses);});
  function update(distance){
@@ -651,7 +690,7 @@ export async function makeBridgeRoute(location) {
  update(0);
  return {group,sky,bridgeCenter,bridgeDepth,update,dispose(){
   group.removeFromParent();
-  [stone,sky,foliage,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),landmark,...facades,...shoreTextures].forEach(t=>t.dispose());
+  [stone,sky,foliage,...facadeTextures,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),landmark,...facades,...shoreTextures].forEach(t=>t.dispose());
   materials.forEach(m=>m.dispose());
   geometries.forEach(g=>g.dispose());
  }};
