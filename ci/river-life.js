@@ -21,7 +21,7 @@ function lateral(location,z){
 
 export async function makeRiverLife(scene){
  const loader=new THREE.TextureLoader();
- const names=['seine-launch','thames-launch','swan','duck','gull','airliner'];
+ const names=['seine-launch','thames-launch','swan','duck','gull','airliner','seine-front','thames-front'];
  const maps=await Promise.all(names.map(async name=>{
   const map=await loader.loadAsync(new URL(`media/river-life/${name}.webp`,import.meta.url));
   map.colorSpace=THREE.SRGBColorSpace;
@@ -76,16 +76,16 @@ export async function makeRiverLife(scene){
   box(parent,ivory,0,.60,-length*.035,width*.91,.15,length*.83);
   box(parent,material,0,.21,-length*.47,width*.57,.66,.13);
  }
- function cabinSide(parent,map,z0,z1,width,y){
+ function cabinSide(parent,map,windshield,z0,z1,width,y){
   const spans=16;
   const positions=[],uvs=[],indices=[],roofPosition=[],roofIndices=[];
   for(const sign of [-1,1]){
    const offset=positions.length/3;
    for(let i=0;i<=spans;i++){
     const t=i/spans;
-    const curve=.60+.40*Math.sin(Math.PI*t)**.40;
+    const curve=.69+.31*Math.sin(Math.PI*t)**.52;
     const z=THREE.MathUtils.lerp(z0,z1,t);
-    const raisedZ=z+(1.-t)*.32-t*.52;
+    const raisedZ=z+(1.-t)*.32-t*.83;
     positions.push(sign*width*curve,.61,z,sign*width*curve*.91,y,raisedZ);
     const u=sign>0?t:1-t;
     uvs.push(u,0,u,1);
@@ -114,35 +114,48 @@ export async function makeRiverLife(scene){
   indexed(roofPosition,roofIndices,roof);
   for(const sign of [-1,1]){
    const z=sign>0?z1:z0;
-   const setback=sign>0?.52:.32;
-   const panelWidth=width*.60;
+   const setback=sign>0?.83:.32;
+   const panelWidth=width*.69;
    const point=(u,v)=>[
     u*panelWidth*(1.-v*.09),
     THREE.MathUtils.lerp(.61,y,v),
-    z-sign*(setback*v-.17*(1.-Math.abs(u))),
+    z-sign*(setback*v-.26*(1.-u*u)),
    ];
-   function panel(u0,u1,v0,v1,material,depth=0){
+   function panel(u0,u1,v0,v1,material,depth=0,photos=false){
     const points=[point(u0,v0),point(u1,v0),point(u0,v1),point(u1,v1)];
     for(const vertex of points)vertex[2]+=sign*depth;
-    indexed(points.flat(),sign>0?[0,1,2,2,1,3]:[1,0,2,1,2,3],material);
+    const x0=(u0+1)*.5,x1=(u1+1)*.5;
+    indexed(points.flat(),sign>0?[0,1,2,2,1,3]:[1,0,2,1,2,3],material,
+     photos?[x0,0,x1,0,x0,1,x1,1]:null);
    }
-   for(const direction of [-1,1]){
-    const a=direction>0?0:-1,b=direction>0?1:0;
-    panel(a,b,0,.25,ivory);
-    panel(a,b,.25,.93,glass);
-    panel(a,b,.93,1,ivory);
+   for(let i=0;i<8;i++){
+    const a=-1+i*.25,b=a+.25;
+    panel(a,b,0,.17,ivory);
+    if(sign>0)panel(a,b,.17,.97,windshield,0,true);
+    else panel(a,b,.17,.97,glass);
+    panel(a,b,.97,1,ivory);
    }
-   panel(-.035,.035,.25,.93,ivory,.012);
+   if(sign<0)for(const x of [-.50,0,.50])panel(x-.025,x+.025,.17,.97,ivory,.012);
   }
  }
- function launch(name,texture,livery,length,width,high){
+ function launch(name,texture,bowTexture,livery,length,width,high){
   const model=new THREE.Group();
   model.name=name;
   group.add(model);
   const painted=new THREE.MeshStandardMaterial({color:livery,roughness:.42,metalness:.20,side:THREE.DoubleSide});
   const cabin=new THREE.MeshBasicMaterial({map:texture,color:0xdfdfda,side:THREE.DoubleSide,toneMapped:false});
   hull(length,width,painted,model);
-  cabinSide(model,cabin,-length*.36,length*.33,width*.485,high);
+  const bow=new THREE.MeshBasicMaterial({map:bowTexture,color:0xdfdfdb,side:THREE.DoubleSide,toneMapped:false});
+  cabinSide(model,cabin,bow,-length*.36,length*.36,width*.485,high);
+  // Raised pilot house, paired rails and navigation lamps on top of the cabin.
+  box(model,ivory,0,high+.11,length*.17,width*.41,.22,.93);
+  box(model,glass,0,high+.156,length*.17+.47,width*.34,.13,.025);
+  box(model,roof,0,high+.25,length*.17,width*.44,.07,1.02);
+  for(const direction of [-1,1]){
+   const x=direction*width*.36;
+   box(model,ivory,x,high+.255,-length*.10,.027,.027,length*.32);
+   for(const pos of [-.23,-.10,.04])box(model,ivory,x,high+.13,length*pos,.03,.24,.03);
+  }
   for(const sign of [-1,1]){
    box(model,ivory,sign*width*.49,.67,-length*.02,.065,.09,length*.77);
    for(const z of [-.42,-.36,.34,.39]){
@@ -157,8 +170,8 @@ export async function makeRiverLife(scene){
   return {model,length};
  }
  const fleets={
-  seine:[launch('Vedetta della Senna',maps[0],0x384f52,13.4,2.85,2.15),launch('Battello turistico della Senna',maps[0],0x26373e,15.2,3.05,2.29)],
-  thames:[launch('Battello del Tamigi',maps[1],0x80362e,14.1,3.05,2.20),launch('Lancia del Tamigi',maps[1],0x542a27,11.9,2.75,2.05)],
+  seine:[launch('Vedetta della Senna',maps[0],maps[6],0x243b43,13.4,2.85,2.15),launch('Battello turistico della Senna',maps[0],maps[6],0x444952,15.2,3.05,2.29)],
+  thames:[launch('Battello del Tamigi',maps[1],maps[7],0x86342f,14.1,3.05,2.20),launch('Lancia del Tamigi',maps[1],maps[7],0x593a34,11.9,2.75,2.05)],
  };
  const billboard=new THREE.PlaneGeometry(1,1,10,3);
  function animal(name,texture,tint){

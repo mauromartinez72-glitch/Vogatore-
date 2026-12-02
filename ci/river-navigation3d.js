@@ -21,7 +21,7 @@ export async function makeBridgeRoute(location) {
  const shoreNames=banks[Number(london)].flat();
  const loader=new THREE.TextureLoader();
  const images=['media/thames/embankment.webp',london?'media/paris-3d/ciel-du-tamigi.webp':'media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
-  'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map(name=>`media/paris-3d/${name}.webp`)];
+  'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map((name,i)=>london&&i===0?'media/paris-3d/westminster-palace.webp':`media/paris-3d/${name}.webp`)];
  const [bankTextures,bridgeTextures,landmark,facadeTextures]=await Promise.all([
   Promise.all(images.map(name=>loadTexture(name,true))),
   Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
@@ -41,6 +41,8 @@ export async function makeBridgeRoute(location) {
  }
  const [stone,sky,...facades]=bankTextures;
  const shoreTextures=facades.splice(4);
+ for(const photo of shoreTextures)photo.anisotropy=12;
+ landmark.anisotropy=8;
  const foliage=facades.pop();
  const surfaces=new Map(bridgeTextures.map(([name,color,detail])=>[name,{color,detail}]));
  stone.wrapS=stone.wrapT=sky.wrapS=THREE.RepeatWrapping;
@@ -497,17 +499,18 @@ export async function makeBridgeRoute(location) {
 
  // The earlier photographic banks are projected onto fixed shoreline surfaces.
  // These surfaces move with the quays, including in the reflection pass.
- function photographicBank(texture,side,from,length){
+ function photographicBank(texture,side,from,length,rectified=false){
   const position=[],uv=[],indices=[],shoreAlong=[];
   const samples=72;
   for(let i=0;i<=samples;i++){
    const nearToFar=i/samples;
-   const depth=(1/(1-.58*nearToFar)-1)/(1/.42-1);
+   const factor=.69;
+   const depth=rectified?nearToFar:(1/(1-factor*nearToFar)-1)/(1/(1-factor)-1);
    const z=from+depth*length;
-   const rise=24/(1-(london?.48:.58)*nearToFar);
+   const rise=rectified?34:24/(1-(london?.48:.58)*nearToFar);
    const u=side>0?nearToFar:1-nearToFar;
    for(let j=0;j<=1;j++){
-    position.push(side*(quay-2.42),j?rise:-.34,z);
+    position.push(side*(quay+2.55),j?rise:2.55,z);
     uv.push(u,j);
     shoreAlong.push(depth);
    }
@@ -531,7 +534,7 @@ export async function makeBridgeRoute(location) {
    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nalong=shoreAlong;');
    shader.fragmentShader='varying float along;\n'+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-    `#include <map_fragment>
+    `diffuseColor *= texture2D(map,vMapUv,-.40);
     // Keep fine silhouette coverage while the two stretches crossfade.
     diffuseColor.a=smoothstep(.15,.83,diffuseColor.a)*smoothstep(0.,.135,along)*(1.-smoothstep(.88,1.,along));
     float luma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
@@ -545,12 +548,12 @@ export async function makeBridgeRoute(location) {
  for(const [index,texture] of shoreTextures.slice(0,4).entries()){
   const second=index>=2;
   const from=second?124:london?-25:12;
-  photographicBank(texture,index%2?-1:1,from,second?331:181-from);
+  photographicBank(texture,index%2?-1:1,from,second?331:181-from,london&&index===0);
  }
 
  // The photo cutouts stay upright and hold their proportions as the boat draws abreast.
  const height=london?29:33;
- const landmarkFinish=new THREE.MeshBasicMaterial({map:landmark,alphaTest:.28,toneMapped:false});
+ const landmarkFinish=new THREE.MeshBasicMaterial({map:landmark,color:london?0xdccfbf:0xf2efeb,alphaTest:.53,alphaToCoverage:true,toneMapped:false});
  materials.push(landmarkFinish);
  const tower=part(channel,plane,landmarkFinish,london?49.5:53,quayLevel+height/2,
   london?141:241,height*landmark.image.width/landmark.image.height,height,1);
@@ -601,8 +604,8 @@ export async function makeBridgeRoute(location) {
   segment.add(background,houses);
   for(const side of [-1,1]){
    const x=side*quay;
-   tiledBlock(segment,ashlar,x,1.16,0,4.4,4.76,sectionLength+.08);
-   tiledBlock(segment,cutwater,x-side*2.07,.05,0,.56,1.64,sectionLength+.08);
+   tiledBlock(segment,masonry,x,1.16,0,4.4,4.76,sectionLength+.08);
+   tiledBlock(segment,pierStone,x-side*2.07,.05,0,.56,1.64,sectionLength+.08);
    box(segment,capstone,x,3.60,0,4.7,.36,sectionLength+.08);
    // The river walk meets the capstone and continues under the whole building footprint.
    box(segment,paving,x+side*7.9,quayLevel-.18,0,14.4,.36,sectionLength+.08);
