@@ -28,7 +28,7 @@ export async function makeBridgeRoute(location) {
    name,await loadTexture(`media/paris-3d/bridge-${name}-color.webp`,true,true),
    await loadTexture(`media/paris-3d/bridge-${name}-surface.webp`,false,true),
   ])),
-  london?null:loadTexture('media/paris-3d/tour-eiffel.webp',true),
+  loadTexture(london?'media/paris-3d/elizabeth-tower.webp':'media/paris-3d/tour-eiffel.webp',true),
  ]);
  async function loadTexture(path,color, repeat=false){
   const texture=await loader.loadAsync(new URL(path,import.meta.url));
@@ -509,16 +509,14 @@ export async function makeBridgeRoute(location) {
   photographicBank(texture,index%2?-1:1,from,second?331:181-from);
  }
 
- if(landmark){
-  // Keep the photographic tower vertical and anchored at the quay. Stretching
-  // it over the shoreline strip distorted it as the boat drew abreast.
-  const height=33;
-  const finish=new THREE.MeshBasicMaterial({map:landmark,alphaTest:.28,toneMapped:false});
-  materials.push(finish);
-  const tower=part(channel,plane,finish,53,quayLevel+height/2,241,height*landmark.image.width/landmark.image.height,height,1);
-  tower.name='Tour Eiffel';
-  tower.lookAt(0,tower.position.y,135);
- }
+ // The photo cutouts stay upright and hold their proportions as the boat draws abreast.
+ const height=london?29:33;
+ const landmarkFinish=new THREE.MeshBasicMaterial({map:landmark,alphaTest:.28,toneMapped:false});
+ materials.push(landmarkFinish);
+ const tower=part(channel,plane,landmarkFinish,london?49.5:53,quayLevel+height/2,
+  london?141:241,height*landmark.image.width/landmark.image.height,height,1);
+ tower.name=london?'Elizabeth Tower':'Tour Eiffel';
+ tower.lookAt(0,tower.position.y,london?39:135);
 
  // Build depth in front of and behind the bridge: walls, terraces, trees, and roof volumes.
  function tiledBlock(parent,finish,x,y,z,w,h,d){
@@ -653,7 +651,7 @@ export async function makeBridgeRoute(location) {
  update(0);
  return {group,sky,bridgeCenter,bridgeDepth,update,dispose(){
   group.removeFromParent();
-  [stone,sky,foliage,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),...(landmark?[landmark]:[]),...facades,...shoreTextures].forEach(t=>t.dispose());
+  [stone,sky,foliage,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),landmark,...facades,...shoreTextures].forEach(t=>t.dispose());
   materials.forEach(m=>m.dispose());
   geometries.forEach(g=>g.dispose());
  }};
