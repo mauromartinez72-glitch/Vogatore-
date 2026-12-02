@@ -30,6 +30,8 @@ export async function makeBridgeRoute(location) {
  }));
  const shoreTextures=facades.splice(4);
  const foliage=facades.pop();
+ const landmark=london?null:await loader.loadAsync(new URL('media/paris-3d/tour-eiffel.webp',import.meta.url));
+ if(landmark)landmark.colorSpace=THREE.SRGBColorSpace;
  stone.wrapS=stone.wrapT=sky.wrapS=THREE.RepeatWrapping;
  const concrete=stone.clone();
  concrete.repeat.set(3,.8);
@@ -448,6 +450,17 @@ export async function makeBridgeRoute(location) {
   photographicBank(texture,index%2?-1:1,from,second?331:181-from);
  }
 
+ if(landmark){
+  // Keep the photographic tower vertical and anchored at the quay. Stretching
+  // it over the shoreline strip distorted it as the boat drew abreast.
+  const height=33;
+  const finish=new THREE.MeshBasicMaterial({map:landmark,alphaTest:.28,toneMapped:false});
+  materials.push(finish);
+  const tower=part(channel,plane,finish,53,quayLevel+height/2,241,height*landmark.image.width/landmark.image.height,height,1);
+  tower.name='Tour Eiffel';
+  tower.lookAt(0,tower.position.y,135);
+ }
+
  // Build depth in front of and behind the bridge: walls, terraces, trees, and roof volumes.
  function tiledBlock(parent,finish,x,y,z,w,h,d){
   const geometry=new THREE.BoxGeometry(w,h,d);
@@ -573,7 +586,7 @@ export async function makeBridgeRoute(location) {
  update(0);
  return {group,sky,bridgeCenter,bridgeDepth,update,dispose(){
   group.removeFromParent();
-  [stone,sky,concrete,foliage,...facades,...shoreTextures].forEach(t=>t.dispose());
+  [stone,sky,concrete,foliage,...(landmark?[landmark]:[]),...facades,...shoreTextures].forEach(t=>t.dispose());
   materials.forEach(m=>m.dispose());
   geometries.forEach(g=>g.dispose());
  }};
