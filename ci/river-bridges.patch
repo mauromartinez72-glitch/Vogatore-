@@ -1,0 +1,128 @@
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -4,7 +4,8 @@
+ import {makeBoat} from './model3d.js';
+ import {half,rim,bladeCamber} from './lake-model.js';
+ import {makeEnvironment,terrain} from './environment3d.js';
+-import {makeRiverRoute,riverProfiles} from './thames-route.js';
++import {riverProfiles} from './thames-route.js';
++import {makeBridgeRoute} from './river-navigation3d.js';
+ import {makeWildlife} from './wildlife3d.js';
+ import {loadPhotoAssets} from './photo-assets.js';
+ import {makeLakeDetails} from './lake-details.js';
+@@ -31,21 +32,24 @@
+  const pmrem=new THREE.PMREMGenerator(renderer);const env=pmrem.fromEquirectangular(hdr);scene.environment=env.texture;scene.environmentIntensity=.42;
+  // Photographic sky only: its hills are cropped out. Actual banks still move in 3D.
+  const photos=await loadPhotoAssets();
+- const riverRoutes=new Map(vr?[]:(await Promise.all(Object.entries(riverProfiles).map(async ([key,profile])=>{
+-  try{return [key,await makeRiverRoute(profile)];}
++ const riverRoutes=new Map(vr?[]:(await Promise.all(Object.keys(riverProfiles).map(async key=>{
++  try{return [key,await makeBridgeRoute(key)];}
+   catch(error){console.warn('Materiali dello scenario '+key+':',error);return null;}
+  }))).filter(Boolean));
+  const skyClock={value:0},river={value:0};
+  photos.sky.wrapS=THREE.RepeatWrapping;
+- const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},skyClock},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
+- uniform sampler2D skyPhoto;uniform float skyClock;varying vec3 skyPosition;
++ const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},urbanSky:{value:riverRoutes.get('seine')?.sky??photos.sky},skyClock,river},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
++ uniform sampler2D skyPhoto;uniform sampler2D urbanSky;uniform float skyClock,river;varying vec3 skyPosition;
+  void main(){
+   vec3 d=normalize(skyPosition);
+   vec2 uv=vec2(atan(d.z,d.x)/6.283185307+.5+skyClock*.000015,.50+asin(max(0.,d.y))/3.141592654);
+   vec3 clearSky=mix(vec3(.28,.48,.60),vec3(.045,.23,.43),pow(max(0.,d.y),.55));
+   vec3 cloudPhoto=texture2D(skyPhoto,uv).rgb;
+   clearSky=mix(clearSky,cloudPhoto,.62*smoothstep(.02,.18,d.y));
+-  gl_FragColor=vec4(clearSky,1.);
++  vec2 cityUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.06+max(0.,d.y)*1.48,0.,1.));
++  vec3 clouds=texture2D(urbanSky,cityUV).rgb;
++  vec3 citySky=mix(vec3(.55,.50,.44),clouds,smoothstep(-.045,.055,d.y));
++  gl_FragColor=vec4(mix(clearSky,citySky,river),1.);
+   #include <colorspace_fragment>
+  }
+  `}));sky.material.toneMapped=false;scene.add(sky);
+@@ -71,10 +75,10 @@
+  // Physically plausible Fresnel for water (IOR 1.333), calm normals and world-space advection.
+  const uniforms=water.material.uniforms;uniforms.boatInverse={value:new THREE.Matrix4()};uniforms.journey={value:0};uniforms.rowSpeed={value:0};uniforms.waterSky={value:photos.sky};uniforms.lakePanorama={value:mountainPhoto};uniforms.panoramaSize={value:new THREE.Vector3(panoW,panoH,1285)};uniforms.panoramaAngle={value:coverAngle};
+  const contact=new WaterContact();const wakePoints=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());const wakeDirections=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());
+- uniforms.river=river;uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
++ uniforms.river=river;uniforms.bridgeShade={value:new THREE.Vector2(10000,0)};uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
+  water.material.fragmentShader=configureWaterShader(water.material.fragmentShader);scene.add(water);
+- const boat=await makeBoat();scene.add(boat.group);
+- for(const route of riverRoutes.values())scene.add(route.plane,route.markers.group);
++ const boat=await makeBoat();boat.group.traverse(n=>{if(n.isMesh)n.receiveShadow=true;});scene.add(boat.group);
++ for(const route of riverRoutes.values())scene.add(route.group);
+  const filmTexture=await new THREE.TextureLoader().loadAsync(new URL('media/water-film-v6.png',here).href);filmTexture.colorSpace=THREE.SRGBColorSpace;filmTexture.repeat.x=-1;filmTexture.offset.x=1;const waterEffects=makeWaterEffects(scene,boat,{filmTexture});
+  const detailWood=boat.group.children.find(n=>n.isMesh&&n.material?.map)?.material.map||photos.wood;
+  const details=makeLakeDetails({...photos,wood:detailWood},terrain);scene.add(details.group);
+@@ -85,7 +89,7 @@
+  function setLocation(value) {
+   const next=riverRoutes.get(value)??null;
+   if(next===activeRoute)return location;
+-  if(activeRoute){activeRoute.plane.visible=false;activeRoute.markers.group.visible=false;}
++  if(activeRoute)activeRoute.group.visible=false;
+   activeRoute=next;
+   location=next?value:'lake';
+   const urban=Boolean(next);
+@@ -93,17 +97,17 @@
+    routeStart=journey.distance;
+    routeSession=window.lakeState?.sessionId??null;
+    next.update(0,camera.aspect);
+-   next.plane.visible=true;
+-   next.markers.group.visible=true;
++   next.group.visible=true;
++   sky.material.uniforms.urbanSky.value=next.sky;
+   }
+   river.value=Number(urban);
+   boat.setSport(urban);
+-  sky.visible=!urban;
++  uniforms.bridgeShade.value.set(10000,0);
+   camera.lookAt(0,urban?1.18:.90,5);
+   updateCameraFov();
+   environment.group.visible=details.group.visible=panorama.visible=!urban;
+   scene.fog.color.setHex(urban?0xb7c2c6:0xa9c9d0);
+-  scene.fog.density=urban?.00135:.00014;
++  scene.fog.density=urban ? .0022 : .00014;
+   scene.background.setHex(urban?0xb7c2c6:0xb9d2e1);
+   scene.environmentIntensity=urban?.32:.42;
+   hemi.color.setHex(urban?0xd4e0e5:0xd5e1e6);
+@@ -138,7 +142,8 @@
+     routeStart=journey.distance-distanceDelta;
+     routeSession=state.sessionId;
+    }
+-   activeRoute.update(journey.distance-routeStart,camera.aspect,clock);
++   const position=activeRoute.update(journey.distance-routeStart,camera.aspect,clock);
++   uniforms.bridgeShade.value.set(position.axial,position.halfDepth);
+   }
+   else{environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
+   const active=state.running&&state.cadence>0;if(active){phase+=elapsed*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
+--- a/dist/app/index.html
++++ b/dist/app/index.html
+@@ -28,5 +28,5 @@
+ <dialog id="privacyPanel"><div class="dialog-head"><h2>I tuoi dati</h2><button class="close" aria-label="Chiudi">×</button></div><p>Testa e spalle vengono analizzate localmente dalla fotocamera. Nessuna immagine viene salvata o inviata. La fotocamera si arresta uscendo dall’app.</p><p>PULSOID mostra nel cruscotto i battiti trasmessi online dal tuo account tramite un widget; il link è salvato localmente e non viene esportato nello storico. Vogata legge inoltre i battiti condivisi da Samsung Health tramite Health Connect, con il tuo consenso, mentre l’app è visibile. Mostra il tempo trascorso dalla misurazione; dati vecchi di 60 secondi non sono mostrati come battiti attuali. Sensori BLE e modulo Wear OS sono alternative.</p><p>Le sessioni sono conservate nella memoria privata del telefono. In questa versione gli allenamenti Vogata rimangono locali e non vengono riscritti in Health Connect, per evitare duplicazioni con la sessione Samsung Health. Puoi revocare i permessi ed eliminare i dati da Health Connect nelle impostazioni Android. Disinstallando l’app elimini l’archivio locale; i dati già salvati in Health Connect vanno eliminati lì.</p><p>La stima da fotocamera e la velocità virtuale non sono misure del vogatore. La demo non viene esportata in Health Connect. Non è un dispositivo medico.</p></dialog>
+ <dialog id="musicPanel"><div class="dialog-head"><div><span class="eyebrow">LA MUSICA DELLA TUA VOGATA</span><h2>Spotify</h2></div><button class="close" aria-label="Chiudi">×</button></div><p>Scegli la musica su Spotify, avviala e torna qui: l’audio può continuare mentre voghi.</p><button id="openSpotify" class="primary spotify-open">Apri Spotify</button><p class="status">Se apri Spotify durante una sessione, la vogata passa in pausa. Al ritorno riattiva la fotocamera o il vogatore e premi Riprendi.</p></dialog>
+ <dialog id="workoutPanel"><div class="dialog-head"><div><span class="eyebrow">SCEGLI LA TUA VOGATA</span><h2>Allenamento</h2></div><button class="close" aria-label="Chiudi">×</button></div><label class="camera-label" for="programSelect">Modalità</label><select id="programSelect"></select><p id="programDescription" class="status"></p><div id="programStages"></div><p class="status">I programmi guidano durata e cadenza. Non regolano la resistenza del vogatore e non impostano zone cardiache o consumo calorico.</p><label class="camera-label" for="soundVolume">Volume ambiente e remi</label><input id="soundVolume" type="range" min="0" max="100" value="55"><p id="soundState" class="status">Registrazioni reali · ambiente naturale e pale sincronizzate. Avvio con Attiva suoni o al primo allenamento.</p><button class="secondary full" type="button" onclick="document.getElementById('audioCredits').showModal()">Crediti audio</button><label class="camera-label" for="rowingLocation">Scenario</label><select id="rowingLocation"><option value="lake">Lago alpino</option><option value="thames">Tamigi · Londra</option><option value="seine">Senna · Parigi</option></select><label class="camera-label" for="graphicsQuality">Grafica</label><select id="graphicsQuality"><option value="3d">Grafica dettagliata 3D</option><option value="compatible">Compatibile · consumo ridotto</option></select><p id="graphicsState" class="status">Caricamento 3D · la grafica compatibile resta disponibile.</p><button id="questLink" class="secondary full">Versione immersiva Meta Quest</button><p class="status">Quest usa un prototipo WebXR separato. Richiede il Browser del visore e non importa automaticamente Watch o Health Connect.</p></dialog>
+-<dialog id="audioCredits"><div class="dialog-head"><h2>Crediti audio</h2><button class="close" aria-label="Chiudi" onclick="this.closest('dialog').close()">×</button></div><p>Registrazioni reali, estratte e adattate alla scena.</p><p>Ambiente: ForeverFlying · Marlu Lake · CC BY 4.0.</p><p>Remi: Pittigrilli · Oberschleißheim · CC BY-SA 4.0. Campioni derivati distribuiti con la stessa licenza.</p><p>Uccelli di fondo: Akum20 · CC0 1.0.</p><p><a href="audio-credits.html">Fonti, licenze e modifiche</a></p><p><a href="media/thames-route/crediti.html">Crediti visivi del Tamigi</a> · <a href="media/seine-route/crediti.html">Crediti visivi della Senna</a></p></dialog>
++<dialog id="audioCredits"><div class="dialog-head"><h2>Crediti audio</h2><button class="close" aria-label="Chiudi" onclick="this.closest('dialog').close()">×</button></div><p>Registrazioni reali, estratte e adattate alla scena.</p><p>Ambiente: ForeverFlying · Marlu Lake · CC BY 4.0.</p><p>Remi: Pittigrilli · Oberschleißheim · CC BY-SA 4.0. Campioni derivati distribuiti con la stessa licenza.</p><p>Uccelli di fondo: Akum20 · CC0 1.0.</p><p><a href="audio-credits.html">Fonti, licenze e modifiche</a></p><p><a href="media/paris-3d/crediti.html">Crediti visivi dei percorsi fluviali</a></p></dialog>
+ <script src="signals.js"></script><script src="training.js"></script><script src="rowing.js"></script><script src="navigation.js"></script><script src="boat.js"></script><script src="audio-events.js"></script><script src="sound.js"></script><script src="lake.js"></script><script type="module" src="scene3d.js"></script><script src="app.js"></script><script src="pulsoid.js"></script></body></html>
+--- a/dist/app/water-shader.js
++++ b/dist/app/water-shader.js
+@@ -1,7 +1,7 @@
+ import {waterMask} from './lake-model.js';
+ import {contactGLSL} from './water-contact.js';
+ export function configureWaterShader(fragmentShader){return fragmentShader
+-  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
++  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform vec2 bridgeShade;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
+ float lakeHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
+ `)
+@@ -68,7 +68,9 @@
+  vec3 halfDir=normalize(eyeDirection+sunDirection);
+  float nh=max(0.,dot(surfaceNormal,halfDir));
+  float sparkle=(1.3*pow(nh,330.)+.30*pow(nh,105.))*max(0.,dot(surfaceNormal,sunDirection));
+- outgoingLight+=sunColor*sparkle*mix(.40,.24,river);`)
++ outgoingLight+=sunColor*sparkle*mix(.40,.24,river);
++ float covered=(1.-smoothstep(max(0.,bridgeShade.y-1.6),bridgeShade.y+2.2,abs(worldPosition.z-bridgeShade.x)))*step(.1,bridgeShade.y);
++ outgoingLight*=mix(1.,.51,covered);`)
+   .replace('gl_FragColor = vec4( outgoingLight, alpha );',`// Side wakes generated in boat-local coordinates, with animated world advection.
+    float localZ=hullPoint.z;
+    float halfW=0.70*pow(max(0.0,sin(3.14159265*clamp(localZ/4.5,0.0,1.0))),0.56);
