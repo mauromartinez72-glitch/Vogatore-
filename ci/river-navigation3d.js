@@ -22,19 +22,26 @@ export async function makeBridgeRoute(location) {
  const loader=new THREE.TextureLoader();
  const images=['media/thames/embankment.webp','media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
   'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map(name=>`media/paris-3d/${name}.webp`)];
- const [stone,sky,...facades]=await Promise.all(images.map(async name=>{
-  const texture=await loader.loadAsync(new URL(name,import.meta.url));
-  texture.colorSpace=THREE.SRGBColorSpace;
+ const [bankTextures,bridgeTextures,landmark]=await Promise.all([
+  Promise.all(images.map(name=>loadTexture(name,true))),
+  Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
+   name,await loadTexture(`media/paris-3d/bridge-${name}-color.webp`,true,true),
+   await loadTexture(`media/paris-3d/bridge-${name}-surface.webp`,false,true),
+  ])),
+  london?null:loadTexture('media/paris-3d/tour-eiffel.webp',true),
+ ]);
+ async function loadTexture(path,color, repeat=false){
+  const texture=await loader.loadAsync(new URL(path,import.meta.url));
+  if(color)texture.colorSpace=THREE.SRGBColorSpace;
+  if(repeat)texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
   texture.anisotropy=4;
   return texture;
- }));
+ }
+ const [stone,sky,...facades]=bankTextures;
  const shoreTextures=facades.splice(4);
  const foliage=facades.pop();
- const landmark=london?null:await loader.loadAsync(new URL('media/paris-3d/tour-eiffel.webp',import.meta.url));
- if(landmark)landmark.colorSpace=THREE.SRGBColorSpace;
+ const surfaces=new Map(bridgeTextures.map(([name,color,detail])=>[name,{color,detail}]));
  stone.wrapS=stone.wrapT=sky.wrapS=THREE.RepeatWrapping;
- const concrete=stone.clone();
- concrete.repeat.set(3,.8);
  const group=new THREE.Group();
  group.name=london?'Tamigi navigabile in 3D':'Senna navigabile in 3D';
  group.visible=false;
@@ -44,20 +51,65 @@ export async function makeBridgeRoute(location) {
  channel.add(deck);
  deck.position.z=bridgeCenter;
  const houseFinishes=facades.map(map=>new THREE.MeshStandardMaterial({map,roughness:.89,envMapIntensity:.22}));
+ // The alpha of each linear normal texture carries its registered roughness map.
+ // Rock faces also pick up dampness and accumulated discoloration at the waterline.
+ function bridgeFinish(surface,settings,{wetStone=false,photo=null}={}){
+  const {color,detail}=surfaces.get(surface);
+  const shaded=new THREE.MeshStandardMaterial({
+   map:photo??color,normalMap:detail,normalScale:new THREE.Vector2(.56,.56),
+   ...settings,
+  });
+  const shaderKey=Number(wetStone)+2*Number(Boolean(photo));
+  shaded.customProgramCacheKey=()=>`bridge-photographic-${shaderKey}`;
+  shaded.onBeforeCompile=shader=>{
+   if(photo){
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',
+     '#include <uv_vertex>\nvNormalMapUv *= vec2(3.0,8.0);');
+   }
+   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+    'float roughnessFactor = roughness * mix(.67,1.14,texture2D(normalMap,vNormalMapUv).a);');
+   if(wetStone){
+    shader.vertexShader='varying vec3 bridgePoint;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+     '#include <begin_vertex>\nbridgePoint=position;');
+    shader.fragmentShader='varying vec3 bridgePoint;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+     #include <color_fragment>
+     float stoneStreak = sin(bridgePoint.x*1.72+sin(bridgePoint.z*2.15))*.48
+                        +sin(bridgePoint.z*1.37+bridgePoint.x*.91)*.32;
+     float moisture = 1.0-smoothstep(.22,1.36,bridgePoint.y+stoneStreak*.34);
+     vec3 stoneMottle = mix(vec3(.81,.83,.80),vec3(1.09,1.07,1.02),.5+stoneStreak*.48);
+     diffuseColor.rgb *= stoneMottle * mix(vec3(1.),vec3(.48,.53,.44),moisture*.78);
+    `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+     '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= stoneMottle * (1.-.63*moisture);');
+    shader.fragmentShader=shader.fragmentShader.replace('float roughnessFactor = roughness *',
+     'float roughnessFactor = mix(roughness, .61, moisture*.59) *');
+   }
+  };
+  if(!photo)shaded.userData.metreUV=surface==='paint'||surface==='iron'?[1.65,1.65]:[3.15,2.1];
+  return shaded;
+ }
  const dark=new THREE.MeshStandardMaterial({color:0x242e34,roughness:.77,metalness:.18});
  const iron=new THREE.MeshStandardMaterial({color:0x40525b,roughness:.67,metalness:.32,envMapIntensity:.55});
- const gilding=new THREE.MeshStandardMaterial({color:0xa98239,roughness:.42,metalness:.37,envMapIntensity:.84});
+ const gilding=bridgeFinish('iron',{color:0xc39a46,roughness:.50,metalness:.48,envMapIntensity:.76});
  const ashlar=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.105,color:0xfff0d7,emissive:0xddc9a9,emissiveMap:stone,emissiveIntensity:.70,roughness:.91});
  const cutwater=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.13,color:0xc2b59b,emissive:0xc4b698,emissiveMap:stone,emissiveIntensity:.44,roughness:.95});
  const capstone=new THREE.MeshStandardMaterial({color:0xc5b6a0,emissive:0xb09e82,emissiveIntensity:.12,roughness:.83});
- const archStone=ashlar.clone();archStone.color.setHex(0xfff5df);archStone.side=THREE.DoubleSide;
- const paintedSteel=new THREE.MeshStandardMaterial({color:0xb5c4c0,emissive:0x8e9f9e,emissiveIntensity:.09,metalness:.25,roughness:.67,envMapIntensity:.42});
- const deckstone=new THREE.MeshStandardMaterial({map:concrete,color:0x9b8e79,roughness:.95,emissive:0xa9a092,emissiveMap:concrete,emissiveIntensity:.52});
+ const masonry=bridgeFinish('ashlar',{color:0xfff1d8,emissive:0xe5d6bd,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.96,roughness:.89},{wetStone:true});
+ const pierStone=bridgeFinish(london?'granite':'ashlar',{
+  color:london?0xf3efe2:0xcfc0a4,emissive:0xc8beac,
+  emissiveMap:surfaces.get(london?'granite':'ashlar').color,emissiveIntensity:.74,roughness:.91,
+ },{wetStone:true});
+ const coping=bridgeFinish('granite',{color:0xe5d6bd,emissive:0xc8bb9e,emissiveMap:surfaces.get('granite').color,emissiveIntensity:.56,roughness:.88});
+ const archStone=bridgeFinish('ashlar',{color:0xfff7e6,emissive:0xeee0ca,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:1.12,roughness:.90,side:THREE.DoubleSide},{wetStone:true});
+ const paintedSteel=bridgeFinish('paint',{color:0xc8d4cd,emissive:0x839d98,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.22,metalness:.23,roughness:.68,envMapIntensity:.53});
+ const structuralIron=bridgeFinish('iron',{color:0x9ca8a7,emissive:0x82918d,emissiveMap:surfaces.get('iron').color,emissiveIntensity:.27,metalness:.54,roughness:.74,envMapIntensity:.55});
  const paving=new THREE.MeshStandardMaterial({color:0x76736c,roughness:.92});
  const roof=new THREE.MeshStandardMaterial({color:0x42464c,roughness:.84});
  const glass=new THREE.MeshStandardMaterial({color:0xe9d7ab,emissive:0xffae51,emissiveIntensity:.12,roughness:.48});
  const vegetation=new THREE.MeshStandardMaterial({map:foliage,alphaTest:.49,side:THREE.DoubleSide,roughness:1,envMapIntensity:.24});
- const materials=[...houseFinishes,dark,iron,gilding,ashlar,cutwater,capstone,deckstone,paving,roof,glass,vegetation,archStone,paintedSteel];
+ const materials=[...houseFinishes,dark,iron,gilding,ashlar,cutwater,capstone,masonry,pierStone,coping,structuralIron,paving,roof,glass,vegetation,archStone,paintedSteel];
  const cube=new THREE.BoxGeometry(1,1,1),ball=new THREE.SphereGeometry(1,10,7),peg=new THREE.CylinderGeometry(1,1,1,10),plane=new THREE.PlaneGeometry(1,1);
  const geometries=[cube,ball,peg,plane];
  function part(parent,geometry,finish,x,y,z,sx=1,sy=1,sz=1){
@@ -122,8 +174,8 @@ export async function makeBridgeRoute(location) {
    uv.setXY(i,horizontal/4.3,(position.getY(i)+base)/2.8);
   }
   geometries.push(geometry);
-  part(parent,geometry,cutwater,x,base,0);
-  part(parent,geometry,capstone,x,top-.24,0,1.055,.25/(top-base),1.008);
+  part(parent,geometry,pierStone,x,base,0);
+  part(parent,geometry,coping,x,top-.24,0,1.055,.25/(top-base),1.008);
  }
  function voussoirs(parent,x,span,rise,spring,faceZ){
   const direction=Math.sign(faceZ);
@@ -136,11 +188,12 @@ export async function makeBridgeRoute(location) {
     faceZ+direction*(.04+border*.22),
    ];
    const corners=[point(a,.035),point(b,.035),point(b,.48),point(a,.48)];
-   if(direction>0)corners.reverse();
-   for(const index of [0,1,2,0,2,3]){
-    const vertex=corners[index];
-    position.push(...vertex);
-    uv.push(vertex[0]/4.3,vertex[1]/2.8);
+   const start=.09+(n%3)*.255;
+   const stoneUvs=[[start,.32],[start+.17,.32],[start+.17,.46],[start,.46]];
+   const indices=direction>0?[3,2,1,3,1,0]:[0,1,2,0,2,3];
+   for(const index of indices){
+    position.push(...corners[index]);
+    uv.push(...stoneUvs[index]);
    }
   }
   const geo=new THREE.BufferGeometry();
@@ -153,13 +206,13 @@ export async function makeBridgeRoute(location) {
  }
 
  if(!london){
-  for(const x of [-49,49])tiledBlock(deck,ashlar,x,2.38,0,6.1,7.96,bridgeDepth+.76);
+  for(const x of [-49,49])tiledBlock(deck,masonry,x,2.38,0,6.1,7.96,bridgeDepth+.76);
   box(deck,paintedSteel,0,8.52,0,bridgeWidth,.26,bridgeDepth).castShadow=true;
   // Fifteen cast-steel ribs and transverse bracing are visible from the river.
   for(let n=-7;n<=7;n++){
    const z=n*1.65;
    part(deck,archSolid(archSpan,z-.085,z+.085,x=>archHeight(x)-.27,x=>archHeight(x)+.37),paintedSteel,0,0,0).castShadow=true;
-   part(deck,archSolid(archSpan,z-.22,z+.22,x=>archHeight(x)-.35,x=>archHeight(x)-.25),iron,0,0,0);
+   part(deck,archSolid(archSpan,z-.22,z+.22,x=>archHeight(x)-.35,x=>archHeight(x)-.25),structuralIron,0,0,0);
    for(let x=-46;x<=46;x+=4.2){
     rail(deck,paintedSteel,x,archHeight(x)+.26,z,x+1.6,8.40,z,.11);
    }
@@ -167,19 +220,19 @@ export async function makeBridgeRoute(location) {
   for(let x=-47;x<=47;x+=4.5){
    const y=archHeight(x)+.03;
    box(deck,paintedSteel,x,y,0,.19,.28,bridgeDepth+.05);
-   box(deck,iron,x,y-.16,0,.34,.075,bridgeDepth+.05);
+   box(deck,structuralIron,x,y-.16,0,.34,.075,bridgeDepth+.05);
   }
   for(const side of [-1,1]){
    const z=side*bridgeDepth/2;
    part(deck,archSolid(archSpan,z-.25,z+.25,x=>archHeight(x)-.34,x=>archHeight(x)+.38),paintedSteel,0,0,0);
-   part(deck,archSolid(archSpan,z-.29,z+.29,x=>archHeight(x)-.24,x=>archHeight(x)-.15),iron,0,0,0);
+   part(deck,archSolid(archSpan,z-.29,z+.29,x=>archHeight(x)-.24,x=>archHeight(x)-.15),structuralIron,0,0,0);
    box(deck,paintedSteel,0,8.43,z,bridgeWidth,.36,.53);
    box(deck,dark,0,9.82,z,bridgeWidth,.095,.16);
-   box(deck,iron,0,8.94,z,bridgeWidth,.088,.12);
-   for(let x=-50;x<=50;x+=1.13)box(deck,iron,x,9.36,z,.072,.91,.095);
+   box(deck,structuralIron,0,8.94,z,bridgeWidth,.088,.12);
+   for(let x=-50;x<=50;x+=1.13)box(deck,structuralIron,x,9.36,z,.072,.91,.095);
    for(let x=-47;x<=47;x+=1.05){
     const y=archHeight(x)+.14;
-    part(deck,ball,iron,x,y,z+side*.263,.045,.045,.027);
+    part(deck,ball,structuralIron,x,y,z+side*.263,.045,.045,.027);
    }
    for(let x=-44;x<=44;x+=4.4){
     const y=archHeight(x)+.32,zFace=z+side*.32;
@@ -199,7 +252,7 @@ export async function makeBridgeRoute(location) {
  }
  function streetlamp(parent,x,y,z,ornate=false){
   part(parent,peg,dark,x,y+1.48,z,.076,2.95,.076);
-  part(parent,peg,iron,x,y+.16,z,.195,.32,.195);
+  part(parent,peg,structuralIron,x,y+.16,z,.195,.32,.195);
   part(parent,ball,glass,x,y+3.12,z,.18,.27,.18);
   part(parent,ball,dark,x,y+3.37,z,.205,.09,.205);
   if(ornate){
@@ -211,7 +264,7 @@ export async function makeBridgeRoute(location) {
   }
  }
  if(london){
-  const green=new THREE.MeshStandardMaterial({color:0x66866d,emissive:0x456951,emissiveIntensity:.105,metalness:.25,roughness:.71,envMapIntensity:.41});
+  const green=bridgeFinish('paint',{color:0x79977d,emissive:0x58755e,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.24,metalness:.24,roughness:.72,envMapIntensity:.47});
   materials.push(green);
   const halfSpan=bridgeWidth/14;
   for(let n=-3;n<=3;n++){
@@ -227,7 +280,7 @@ export async function makeBridgeRoute(location) {
      const offset=(n-7.5)*halfSpan/8;
      const y=curve(offset)+.28;
      rail(deck,green,x+offset,y,z,x+offset,6.57,z,.105);
-     part(deck,ball,capstone,x+offset,curve(offset)+.06,z+Math.sign(z)*.195,.044,.044,.022);
+     part(deck,ball,coping,x+offset,curve(offset)+.06,z+Math.sign(z)*.195,.044,.044,.022);
     }
    }
   }
@@ -236,7 +289,7 @@ export async function makeBridgeRoute(location) {
    stonePier(deck,x,-1.7,4.76,1.92,bridgeDepth+3.1,2.1);
    for(const z of [-12.14,12.14]){
     streetlamp(deck,x,7.63,z,true);
-    tiledBlock(deck,ashlar,x,5.4,z,1.47,1.8,.82);
+    tiledBlock(deck,masonry,x,5.4,z,1.47,1.8,.82);
    }
   }
   for(const z of [-12.12,12.12]){
@@ -251,9 +304,9 @@ export async function makeBridgeRoute(location) {
  }else{
  for(const z of [-12.24,12.24])for(const x of [-37,-24,-12,0,12,24,37])streetlamp(deck,x,8.70,z,true);
  for(const x of [-47,47])for(const z of [-12.2,12.2]){
-  tiledBlock(deck,ashlar,x,8.24,z,4.2,16.9,4.25);
-  for(const y of [2.4,4.1,14.95,15.75])box(deck,capstone,x,y,z,4.43,.22,4.51);
-  box(deck,capstone,x,16.45,z,4.7,.58,4.6);
+  tiledBlock(deck,masonry,x,8.24,z,4.2,16.9,4.25);
+  for(const y of [2.4,4.1,14.95,15.75])box(deck,coping,x,y,z,4.43,.22,4.51);
+  box(deck,coping,x,16.45,z,4.7,.58,4.6);
   box(deck,gilding,x,17,z,2.45,.60,2.36);
   // Approximate gilded winged ornaments above each stone end pier.
   part(deck,ball,gilding,x,18,z,.93,.68,.43);
@@ -274,18 +327,18 @@ export async function makeBridgeRoute(location) {
  additional.position.z=london?182:34;
  channel.add(additional);
  if(london){
-  const pale=new THREE.MeshStandardMaterial({color:0xd9dcd4,metalness:.17,roughness:.67,envMapIntensity:.4});
+  const pale=bridgeFinish('paint',{color:0xf2eee6,metalness:.15,roughness:.66,envMapIntensity:.49});
   materials.push(pale);
-  box(additional,iron,0,6.57,0,bridgeWidth,.48,7.3).castShadow=true;
+  box(additional,structuralIron,0,6.57,0,bridgeWidth,.48,7.3).castShadow=true;
   for(const z of [-3.45,-1.15,1.15,3.45]){
-   box(additional,dark,0,6.18,z,bridgeWidth,1.26,.19);
-   box(additional,iron,0,5.57,z,bridgeWidth,.11,.44);
+   box(additional,structuralIron,0,6.18,z,bridgeWidth,1.26,.19);
+   box(additional,structuralIron,0,5.57,z,bridgeWidth,.11,.44);
   }
   for(let x=-49;x<50;x+=2.05){
-   box(additional,iron,x,6.0,0,.105,.32,7.26);
+   box(additional,structuralIron,x,6.0,0,.105,.32,7.26);
    for(const z of [-3.57,3.57]){
-    box(additional,iron,x,6.3,z,.095,1.25,.13);
-    part(additional,ball,iron,x,5.75,z,.075,.075,.045);
+    box(additional,structuralIron,x,6.3,z,.095,1.25,.13);
+    part(additional,ball,structuralIron,x,5.75,z,.075,.075,.045);
    }
   }
   for(const z of [-5,5]){
@@ -302,21 +355,21 @@ export async function makeBridgeRoute(location) {
   }
   for(const x of [-39,-16,16,39]){
    stonePier(additional,x,-1.7,4.6,2.38,11.8,1.8);
-   box(additional,iron,x,4.95,0,2.36,.74,7.45);
+   box(additional,structuralIron,x,4.95,0,2.36,.74,7.45);
    for(const z of [-5,5])rail(additional,pale,x,4.49,z*.42,x,5.87,z+Math.sign(z)*.93,.19);
   }
  }else{
   for(const [x,span] of [[-33,15],[0,18],[33,15]]){
    const rise=x===0?3.62:3.26;
    const arch=u=>1.12+rise*Math.sqrt(Math.max(0,1-(u/span)**2));
-   const vault=part(additional,archSolid(span,-3.6,3.6,arch,()=>5.45),ashlar,x,0,0);
+   const vault=part(additional,archSolid(span,-3.6,3.6,arch,()=>5.45),masonry,x,0,0);
    vault.castShadow=true;
    for(const z of [-3.6,3.6])voussoirs(additional,x,span,rise,1.12,z);
   }
   for(const x of [-48,-18,18,48])stonePier(additional,x,-1.6,2.91,2.05,9.3,1.38);
   for(const z of [-3.65,3.65]){
-   tiledBlock(additional,ashlar,0,5.81,z,96,.79,.37);
-   box(additional,capstone,0,6.21,z,96,.17,.48);
+   tiledBlock(additional,masonry,0,5.81,z,96,.79,.37);
+   box(additional,coping,0,6.21,z,96,.17,.48);
   }
  }
 
@@ -326,29 +379,29 @@ export async function makeBridgeRoute(location) {
  downstream.position.z=275;
  channel.add(downstream);
  if(london){
-  const blue=new THREE.MeshStandardMaterial({color:0x48778d,roughness:.64,metalness:.30});
+  const blue=bridgeFinish('paint',{color:0x6799b3,emissive:0x42627c,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.19,roughness:.64,metalness:.27});
   const towerMaps=await loader.loadAsync(new URL('media/thames/tower-bridge.webp',import.meta.url));
   towerMaps.colorSpace=THREE.SRGBColorSpace;
-  const towerFace=new THREE.MeshStandardMaterial({map:towerMaps,emissiveMap:towerMaps,emissive:0xa8a395,emissiveIntensity:.42,roughness:.88});
+  const towerFace=bridgeFinish('granite',{emissiveMap:towerMaps,emissive:0xbab5a5,emissiveIntensity:.50,roughness:.88},{photo:towerMaps});
   materials.push(blue,towerFace);shoreTextures.push(towerMaps);
   const towerRoof=new THREE.ConeGeometry(1,1,4,1,false,Math.PI/4);
   geometries.push(towerRoof);
-  box(downstream,iron,0,7.14,0,.12,.98,12.7);
+  box(downstream,structuralIron,0,7.14,0,.12,.98,12.7);
   for(const side of [-1,1]){
-   box(downstream,iron,side*12.01,7.16,0,23.96,1.04,12.7).castShadow=true;
-   box(downstream,iron,side*38,7.16,0,28,1.04,12.7).castShadow=true;
+   box(downstream,structuralIron,side*12.01,7.16,0,23.96,1.04,12.7).castShadow=true;
+   box(downstream,structuralIron,side*38,7.16,0,28,1.04,12.7).castShadow=true;
    for(let x=side*1.6;Math.abs(x)<52;x+=side*1.6)box(downstream,blue,x,6.66,0,.11,.16,12.8);
   }
   for(const x of [-24,24]){
    stonePier(downstream,x,-1.5,3.53,12.1,18.9,2.25);
    box(downstream,towerFace,x,17,0,9.3,28,12.8);
-   for(const y of [4.23,9.30,20.8,26.9,30.5])box(downstream,capstone,x,y,0,10.0,y===30.5?1.40:.28,13.32);
+   for(const y of [4.23,9.30,20.8,26.9,30.5])box(downstream,coping,x,y,0,10.0,y===30.5?1.40:.28,13.32);
    for(const dx of [-4.25,4.25]){
-    for(const dz of [-5.68,5.68])tiledBlock(downstream,ashlar,x+dx,16.1,dz,1.16,25.39,1.62);
+    for(const dz of [-5.68,5.68])tiledBlock(downstream,masonry,x+dx,16.1,dz,1.16,25.39,1.62);
    }
    part(downstream,towerRoof,roof,x,34.8,0,7.2,8.2,9.7);
    for(const dx of [-3.6,3.6])for(const dz of [-5,5]){
-    box(downstream,ashlar,x+dx,29,dz,1.65,8,1.65);
+    box(downstream,masonry,x+dx,29,dz,1.65,8,1.65);
     part(downstream,towerRoof,roof,x+dx,34,dz,1.55,3.3,1.55);
    }
   }
@@ -376,7 +429,7 @@ export async function makeBridgeRoute(location) {
   const spring=1.38,rise=4.14,span=9.6;
   for(const x of [-38.4,-19.2,0,19.2,38.4]){
    const curve=u=>spring+rise*Math.sqrt(Math.max(0,1-(u/span)**2));
-   part(downstream,archSolid(span,-7.35,7.35,curve,()=>6.75),ashlar,x,0,0).castShadow=true;
+   part(downstream,archSolid(span,-7.35,7.35,curve,()=>6.75),masonry,x,0,0).castShadow=true;
    for(const z of [-7.35,7.35])voussoirs(downstream,x,span,rise,spring,z);
   }
   for(const x of [-48,-28.8,-9.6,9.6,28.8,48]){
@@ -384,19 +437,19 @@ export async function makeBridgeRoute(location) {
    for(const side of [-1,1]){
     const z=side*7.42;
     // Napoleon's eagle reliefs sit in the stone spandrels above the piers.
-    part(downstream,ball,capstone,x,5.48,z,.57,.60,.115);
-    part(downstream,ball,cutwater,x,5.51,z+side*.13,.12,.33,.079);
+    part(downstream,ball,coping,x,5.48,z,.57,.60,.115);
+    part(downstream,ball,pierStone,x,5.51,z+side*.13,.12,.33,.079);
     for(const direction of [-1,1]){
-     const wing=part(downstream,ball,cutwater,x+direction*.20,5.60,z+side*.14,.25,.085,.064);
+     const wing=part(downstream,ball,pierStone,x+direction*.20,5.60,z+side*.14,.25,.085,.064);
      wing.rotation.z=direction*.29;
     }
-    part(downstream,ball,cutwater,x+.071,5.75,z+side*.16,.10,.079,.062);
+    part(downstream,ball,pierStone,x+.071,5.75,z+side*.16,.10,.079,.062);
    }
   }
   for(const z of [-7.48,7.48]){
-   tiledBlock(downstream,ashlar,0,7.11,z,96,.89,.52);
-   box(downstream,capstone,0,7.62,z,96,.18,.68);
-   box(downstream,capstone,0,6.72,z,96,.21,.56);
+   tiledBlock(downstream,masonry,0,7.11,z,96,.89,.52);
+   box(downstream,coping,0,7.62,z,96,.18,.68);
+   box(downstream,coping,0,6.72,z,96,.21,.56);
    for(const x of [-38,-19,0,19,38])streetlamp(downstream,x,7.58,z);
   }
 
@@ -536,7 +589,7 @@ export async function makeBridgeRoute(location) {
    if(!buckets.has(key))buckets.set(key,[]);
    buckets.get(key).push(original);
   }
-  const matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),v=new THREE.Vector3();
+  const matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),v=new THREE.Vector3(),normal=new THREE.Vector3();
   for(const meshes of buckets.values()){
    const vertices=[],normals=[],uvs=[];
    for(const mesh of meshes){
@@ -544,11 +597,19 @@ export async function makeBridgeRoute(location) {
     const source=geometry.attributes;
     matrix.multiplyMatrices(base,mesh.matrixWorld);
     normalMatrix.getNormalMatrix(matrix);
+    const metreUV=geometry===cube?mesh.material.userData.metreUV:null;
     for(let i=0;i<(geometry.index?.count??source.position.count);i++){
      const n=geometry.index?geometry.index.getX(i):i;
      v.fromBufferAttribute(source.position,n).applyMatrix4(matrix).toArray(vertices,vertices.length);
-     v.fromBufferAttribute(source.normal,n).applyNormalMatrix(normalMatrix).toArray(normals,normals.length);
-     uvs.push(source.uv.getX(n),source.uv.getY(n));
+     normal.fromBufferAttribute(source.normal,n).applyNormalMatrix(normalMatrix).toArray(normals,normals.length);
+     if(metreUV){
+      const nx=Math.abs(normal.x),ny=Math.abs(normal.y),nz=Math.abs(normal.z);
+      const vertical=ny>=nx&&ny>=nz;
+      const along=nx>nz&&!vertical?v.z:v.x;
+      uvs.push(along/metreUV[0],(vertical?v.z:v.y)/metreUV[1]);
+     }else{
+      uvs.push(source.uv.getX(n),source.uv.getY(n));
+     }
     }
     parent.remove(mesh);
    }
@@ -586,7 +647,7 @@ export async function makeBridgeRoute(location) {
  update(0);
  return {group,sky,bridgeCenter,bridgeDepth,update,dispose(){
   group.removeFromParent();
-  [stone,sky,concrete,foliage,...(landmark?[landmark]:[]),...facades,...shoreTextures].forEach(t=>t.dispose());
+  [stone,sky,foliage,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),...(landmark?[landmark]:[]),...facades,...shoreTextures].forEach(t=>t.dispose());
   materials.forEach(m=>m.dispose());
   geometries.forEach(g=>g.dispose());
  }};
