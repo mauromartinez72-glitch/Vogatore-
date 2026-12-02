@@ -1,0 +1,149 @@
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -36,19 +36,23 @@
+   try{return [key,await makeBridgeRoute(key)];}
+   catch(error){console.warn('Materiali dello scenario '+key+':',error);return null;}
+  }))).filter(Boolean));
+- const skyClock={value:0},river={value:0};
++ const skyClock={value:0},river={value:0},londonLight={value:0};
+  photos.sky.wrapS=THREE.RepeatWrapping;
+- const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},urbanSky:{value:riverRoutes.get('seine')?.sky??photos.sky},skyClock,river},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
+- uniform sampler2D skyPhoto;uniform sampler2D urbanSky;uniform float skyClock,river;varying vec3 skyPosition;
++ const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},urbanSky:{value:riverRoutes.get('seine')?.sky??photos.sky},skyClock,river,londonLight},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
++ uniform sampler2D skyPhoto;uniform sampler2D urbanSky;uniform float skyClock,river,londonLight;varying vec3 skyPosition;
+  void main(){
+   vec3 d=normalize(skyPosition);
+   vec2 uv=vec2(atan(d.z,d.x)/6.283185307+.5+skyClock*.000015,.50+asin(max(0.,d.y))/3.141592654);
+   vec3 clearSky=mix(vec3(.28,.48,.60),vec3(.045,.23,.43),pow(max(0.,d.y),.55));
+   vec3 cloudPhoto=texture2D(skyPhoto,uv).rgb;
+   clearSky=mix(clearSky,cloudPhoto,.62*smoothstep(.02,.18,d.y));
+-  vec2 cityUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.06+max(0.,d.y)*1.48,0.,1.));
++  vec2 cityUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.10+max(0.,d.y)*1.44,0.,1.));
+   vec3 clouds=texture2D(urbanSky,cityUV).rgb;
+-  vec3 citySky=mix(vec3(.55,.50,.44),clouds,smoothstep(-.045,.055,d.y));
++  vec3 horizon=mix(vec3(.54,.44,.34),vec3(.48,.49,.48),londonLight);
++  float luminance=dot(clouds,vec3(.2126,.7152,.0722));
++  clouds=mix(clouds,vec3(luminance),.14);
++  clouds=mix(clouds,horizon,.11);
++  vec3 citySky=mix(horizon,clouds,smoothstep(-.04,.082,d.y));
+   gl_FragColor=vec4(mix(clearSky,citySky,river),1.);
+   #include <colorspace_fragment>
+  }
+@@ -75,7 +79,7 @@
+  // Physically plausible Fresnel for water (IOR 1.333), calm normals and world-space advection.
+  const uniforms=water.material.uniforms;uniforms.boatInverse={value:new THREE.Matrix4()};uniforms.journey={value:0};uniforms.rowSpeed={value:0};uniforms.waterSky={value:photos.sky};uniforms.lakePanorama={value:mountainPhoto};uniforms.panoramaSize={value:new THREE.Vector3(panoW,panoH,1285)};uniforms.panoramaAngle={value:coverAngle};
+  const contact=new WaterContact();const wakePoints=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());const wakeDirections=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());
+- uniforms.river=river;uniforms.bridgeShade={value:new THREE.Vector2(10000,0)};uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
++ uniforms.river=river;uniforms.londonLight=londonLight;uniforms.bridgeShade={value:new THREE.Vector2(10000,0)};uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
+  water.material.fragmentShader=configureWaterShader(water.material.fragmentShader);scene.add(water);
+  const boat=await makeBoat();boat.group.traverse(n=>{if(n.isMesh)n.receiveShadow=true;});scene.add(boat.group);
+  for(const route of riverRoutes.values())scene.add(route.group);
+@@ -101,20 +105,22 @@
+    sky.material.uniforms.urbanSky.value=next.sky;
+   }
+   river.value=Number(urban);
++  const london=location==='thames';
++  londonLight.value=Number(london);
+   boat.setSport(urban);
+   uniforms.bridgeShade.value.set(10000,0);
+   camera.lookAt(0,urban?1.18:.90,5);
+   updateCameraFov();
+   environment.group.visible=details.group.visible=panorama.visible=!urban;
+-  scene.fog.color.setHex(urban?0xb7c2c6:0xa9c9d0);
+-  scene.fog.density=urban ? .0022 : .00014;
++  scene.fog.color.setHex(urban?(london?0xa9b0b1:0xb6b0a7):0xa9c9d0);
++  scene.fog.density=urban ? (london?.0028:.00235) : .00014;
+   scene.background.setHex(urban?0xb7c2c6:0xb9d2e1);
+-  scene.environmentIntensity=urban?.32:.42;
+-  hemi.color.setHex(urban?0xd4e0e5:0xd5e1e6);
+-  hemi.groundColor.setHex(urban?0x655f57:0x6f6049);
+-  hemi.intensity=urban?1.12:.65;
+-  sun.color.setHex(urban?0xffead1:0xffefd9);
+-  sun.intensity=urban?1.75:3.15;
++  scene.environmentIntensity=urban?.47:.42;
++  hemi.color.setHex(urban?(london?0xcbd4dc:0xe1dfd7):0xd5e1e6);
++  hemi.groundColor.setHex(urban?(london?0x6f726e:0x736a5a):0x6f6049);
++  hemi.intensity=urban?1.24:.65;
++  sun.color.setHex(urban?(london?0xe9e9e3:0xffe6cd):0xffefd9);
++  sun.intensity=urban?(london?.85:1.28):3.15;
+   window.VogataSound?.setLocation(location);
+   return location;
+  }
+--- a/dist/app/water-shader.js
++++ b/dist/app/water-shader.js
+@@ -1,7 +1,7 @@
+ import {waterMask} from './lake-model.js';
+ import {contactGLSL} from './water-contact.js';
+ export function configureWaterShader(fragmentShader){return fragmentShader
+-  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform vec2 bridgeShade;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
++  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform float londonLight;\nuniform vec2 bridgeShade;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
+ float lakeHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
+ `)
+@@ -23,15 +23,15 @@
+   float phase=dot(q,dir)*k-time*sqrt(9.81*k)*.66+i*4.18;
+   float att=exp(-.095*pow(dot(abs(dir)*k,footprint),2.));
+   float group=.45+.65*lakeNoise(p*.42+vec2(i*3.13,time*.18));
+-  slope+=dir*cos(phase)*(.018*pow(.953,i)*mix(1.,4.9,river))*att*group;
++  slope+=dir*cos(phase)*(.018*pow(.953,i)*mix(1.,3.55,river))*att*group;
+  }
+  vec2 fine=(texture2D(normalSampler,q*.92+drift).xy-.5)+(texture2D(normalSampler,q*2.37-drift*.67).xy-.5)*.65;
+  float chop=lakeNoise(q*1.6+vec2(time*.31,-time*.35));
+- slope+=fine*mix(.046,.18,river)*exp(-.2*dot(footprint,footprint));
++ slope+=fine*mix(.046,.124,river)*exp(-.2*dot(footprint,footprint));
+  slope*=mix(1.,.52+chop,river);
+  vec3 surfaceNormal=normalize(vec3(slope.x-wakeEffect.x,1.0,slope.y-wakeEffect.y));`)
+-  .replace('vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',`vec2 reflectedUV=mirrorCoord.xy/mirrorCoord.w+surfaceNormal.xz*(.045+.080/max(distance,1.)); float edgeDistance=min(min(reflectedUV.x,1.0-reflectedUV.x),min(reflectedUV.y,1.0-reflectedUV.y)); float reflectionValidity=smoothstep(0.0,.09,edgeDistance); vec2 safeUV=clamp(reflectedUV,vec2(.006),vec2(.994));
+- float blur=mix(.00110,.00055,clamp(distance/60.0,0.0,1.0));
++  .replace('vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',`vec2 reflectedUV=mirrorCoord.xy/mirrorCoord.w+surfaceNormal.xz*(mix(.045,.037,river)+mix(.080,.045,river)/max(distance,1.)); float edgeDistance=min(min(reflectedUV.x,1.0-reflectedUV.x),min(reflectedUV.y,1.0-reflectedUV.y)); float reflectionValidity=smoothstep(0.0,.09,edgeDistance); vec2 safeUV=clamp(reflectedUV,vec2(.006),vec2(.994));
++ float blur=mix(.00110,.00055,clamp(distance/60.0,0.0,1.0))*mix(1.,1.55,river);
+  vec3 reflectionSample=texture2D(mirrorSampler,safeUV).rgb*.40;
+  reflectionSample+=texture2D(mirrorSampler,clamp(safeUV+vec2(blur,blur*.35),vec2(.002),vec2(.998))).rgb*.15;
+  reflectionSample+=texture2D(mirrorSampler,clamp(safeUV-vec2(blur,blur*.35),vec2(.002),vec2(.998))).rgb*.15;
+@@ -39,8 +39,8 @@
+  reflectionSample+=texture2D(mirrorSampler,clamp(safeUV-vec2(0.,blur*1.4),vec2(.002),vec2(.998))).rgb*.15;`)
+   .replace('float rf0 = 0.3;','float rf0 = 0.0204;')
+   .replace('100.0, 2.0, 0.5','120.0, 1.2, 0.35')
+-  .replace('vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);',`vec3 deep=mix(vec3(.002,.035,.041),vec3(.063,.050,.038),river);
+- vec3 shallow=mix(vec3(.007,.105,.101),vec3(.142,.116,.084),river);
++  .replace('vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);',`vec3 deep=mix(vec3(.002,.035,.041),mix(vec3(.062,.057,.046),vec3(.043,.048,.045),londonLight),river);
++ vec3 shallow=mix(vec3(.007,.105,.101),mix(vec3(.116,.101,.078),vec3(.095,.092,.074),londonLight),river);
+  float waterPatch=.72*lakeNoise(p*.37)+.28*lakeNoise(p*1.2+vec2(time*.07,0));
+  vec3 transmission=mix(deep,shallow,pow(theta,.65))*(.85+.25*waterPatch);
+  transmission*=1.0+(.035*sin(p.x*3.3+p.y*2.8+time*.6)+.025*sin(p.x*5.2-p.y*3.1-time*.4))*theta;
+@@ -59,17 +59,17 @@
+  float panoWeight=smoothstep(-.035,.006,panoUV.y)*(1.-smoothstep(.85,1.,panoUV.y));
+  vec2 pv=vec2(panoUV.x,clamp(panoUV.y,.006,.994));
+  vec3 distant=texture2D(lakePanorama,pv).rgb*.5+texture2D(lakePanorama,pv+vec2(.004,.003)).rgb*.25+texture2D(lakePanorama,pv-vec2(.004,.003)).rgb*.25;
+- vec3 directional=mix(mix(skyReflection,distant,panoWeight),vec3(.40,.46,.49),river);
++ vec3 directional=mix(mix(skyReflection,distant,panoWeight),mix(vec3(.42,.42,.40),vec3(.33,.37,.38),londonLight),river);
+  float realMirror=reflectionValidity*mix(.80,.70,smoothstep(25.,110.,distance));
+- vec3 mirror=mix(directional,reflectionSample,realMirror)*mix(vec3(.72,.84,.87),vec3(.80,.83,.80),river);
++ vec3 mirror=mix(directional,reflectionSample,realMirror)*mix(vec3(.72,.84,.87),vec3(.76,.80,.79),river);
+  float fr=clamp(reflectance,.0204,.92)*mix(1.,.79,river);
+  vec3 albedo=mix(transmission,mirror,fr);`)
+-  .replace('vec3 outgoingLight = albedo;',`vec3 outgoingLight=mix(albedo,vec3(.60,.77,.74),wakeEffect.z*.55)+specularLight*.18;
++  .replace('vec3 outgoingLight = albedo;',`vec3 outgoingLight=mix(albedo,vec3(.60,.77,.74),wakeEffect.z*.55)+specularLight*mix(.18,.085,river);
+  vec3 halfDir=normalize(eyeDirection+sunDirection);
+  float nh=max(0.,dot(surfaceNormal,halfDir));
+  float sparkle=(1.3*pow(nh,330.)+.30*pow(nh,105.))*max(0.,dot(surfaceNormal,sunDirection));
+- outgoingLight+=sunColor*sparkle*mix(.40,.24,river);
+- float covered=(1.-smoothstep(max(0.,bridgeShade.y-1.6),bridgeShade.y+2.2,abs(worldPosition.z-bridgeShade.x)))*step(.1,bridgeShade.y);
++ outgoingLight+=sunColor*sparkle*mix(.40,.125,river);
++ float covered=(1.-smoothstep(max(0.,bridgeShade.y-2.0),bridgeShade.y+3.1,abs(worldPosition.z-bridgeShade.x)))*step(.1,bridgeShade.y);
+  outgoingLight*=mix(1.,.51,covered);`)
+   .replace('gl_FragColor = vec4( outgoingLight, alpha );',`// Side wakes generated in boat-local coordinates, with animated world advection.
+    float localZ=hullPoint.z;
+--- a/dist/app/model3d.js
++++ b/dist/app/model3d.js
+@@ -101,8 +101,8 @@
+  const ivory=new THREE.MeshPhysicalMaterial({
+   color:0xd9d3c3,roughness:.27,clearcoat:.70,clearcoatRoughness:.2,side:THREE.DoubleSide
+  });
+- const varnished=wood.clone();varnished.color.setHex(0xb18a72);
+- varnished.roughness=.29;varnished.clearcoat=.8;
++ const varnished=wood.clone();varnished.color.setHex(0xaa8a77);
++ varnished.roughness=.38;varnished.clearcoat=.57;varnished.clearcoatRoughness=.28;
+  mesh(surface(0,L,120,56,(z,a)=>outline(z,a)),ivory,sport);
+  mesh(surface(.25,L,115,22,(z,a)=>{
+   const x=(2*a-1)*half(z);

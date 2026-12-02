@@ -20,7 +20,7 @@ export async function makeBridgeRoute(location) {
  const london=location==='thames';
  const shoreNames=banks[Number(london)].flat();
  const loader=new THREE.TextureLoader();
- const images=['media/thames/embankment.webp','media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
+ const images=['media/thames/embankment.webp',london?'media/paris-3d/ciel-du-tamigi.webp':'media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
   'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map(name=>`media/paris-3d/${name}.webp`)];
  const [bankTextures,bridgeTextures,landmark]=await Promise.all([
   Promise.all(images.map(name=>loadTexture(name,true))),
@@ -69,20 +69,21 @@ export async function makeBridgeRoute(location) {
    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
     'float roughnessFactor = roughness * mix(.67,1.14,texture2D(normalMap,vNormalMapUv).a);');
    if(wetStone){
-    shader.vertexShader='varying vec3 bridgePoint;\n'+shader.vertexShader;
+    shader.vertexShader='varying vec3 bridgePoint; varying float vaultFacing;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
-     '#include <begin_vertex>\nbridgePoint=position;');
-    shader.fragmentShader='varying vec3 bridgePoint;\n'+shader.fragmentShader;
+     '#include <begin_vertex>\nbridgePoint=position;vaultFacing=normal.y;');
+    shader.fragmentShader='varying vec3 bridgePoint; varying float vaultFacing;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
      #include <color_fragment>
      float stoneStreak = sin(bridgePoint.x*1.72+sin(bridgePoint.z*2.15))*.48
                         +sin(bridgePoint.z*1.37+bridgePoint.x*.91)*.32;
      float moisture = 1.0-smoothstep(.22,1.36,bridgePoint.y+stoneStreak*.34);
      vec3 stoneMottle = mix(vec3(.81,.83,.80),vec3(1.09,1.07,1.02),.5+stoneStreak*.48);
-     diffuseColor.rgb *= stoneMottle * mix(vec3(1.),vec3(.48,.53,.44),moisture*.78);
+     float vaultShade=mix(1.,.72,smoothstep(.18,.84,-vaultFacing));
+     diffuseColor.rgb *= vaultShade * stoneMottle * mix(vec3(1.),vec3(.48,.53,.44),moisture*.78);
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-     '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= stoneMottle * (1.-.63*moisture);');
+     '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vaultShade * stoneMottle * (1.-.63*moisture);');
     shader.fragmentShader=shader.fragmentShader.replace('float roughnessFactor = roughness *',
      'float roughnessFactor = mix(roughness, .61, moisture*.59) *');
    }
@@ -96,13 +97,13 @@ export async function makeBridgeRoute(location) {
  const ashlar=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.105,color:0xfff0d7,emissive:0xddc9a9,emissiveMap:stone,emissiveIntensity:.70,roughness:.91});
  const cutwater=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.13,color:0xc2b59b,emissive:0xc4b698,emissiveMap:stone,emissiveIntensity:.44,roughness:.95});
  const capstone=new THREE.MeshStandardMaterial({color:0xc5b6a0,emissive:0xb09e82,emissiveIntensity:.12,roughness:.83});
- const masonry=bridgeFinish('ashlar',{color:0xfff1d8,emissive:0xe5d6bd,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.96,roughness:.89},{wetStone:true});
+ const masonry=bridgeFinish('ashlar',{color:0xfff1d8,emissive:0xe5d6bd,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.76,roughness:.89},{wetStone:true});
  const pierStone=bridgeFinish(london?'granite':'ashlar',{
   color:london?0xf3efe2:0xcfc0a4,emissive:0xc8beac,
   emissiveMap:surfaces.get(london?'granite':'ashlar').color,emissiveIntensity:.74,roughness:.91,
  },{wetStone:true});
  const coping=bridgeFinish('granite',{color:0xe5d6bd,emissive:0xc8bb9e,emissiveMap:surfaces.get('granite').color,emissiveIntensity:.56,roughness:.88});
- const archStone=bridgeFinish('ashlar',{color:0xfff7e6,emissive:0xeee0ca,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:1.12,roughness:.90,side:THREE.DoubleSide},{wetStone:true});
+ const archStone=bridgeFinish('ashlar',{color:0xfff7e6,emissive:0xeee0ca,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.89,roughness:.90,side:THREE.DoubleSide},{wetStone:true});
  const paintedSteel=bridgeFinish('paint',{color:0xc8d4cd,emissive:0x839d98,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.22,metalness:.23,roughness:.68,envMapIntensity:.53});
  const structuralIron=bridgeFinish('iron',{color:0x9ca8a7,emissive:0x82918d,emissiveMap:surfaces.get('iron').color,emissiveIntensity:.27,metalness:.54,roughness:.74,envMapIntensity:.55});
  const paving=new THREE.MeshStandardMaterial({color:0x76736c,roughness:.92});
@@ -459,12 +460,12 @@ export async function makeBridgeRoute(location) {
  // These surfaces move with the quays, including in the reflection pass.
  function photographicBank(texture,side,from,length){
   const position=[],uv=[],indices=[],shoreAlong=[];
-  const samples=56;
+  const samples=72;
   for(let i=0;i<=samples;i++){
    const nearToFar=i/samples;
    const depth=(1/(1-.58*nearToFar)-1)/(1/.42-1);
    const z=from+depth*length;
-   const rise=24/(1-.58*nearToFar);
+   const rise=24/(1-(london?.48:.58)*nearToFar);
    const u=side>0?nearToFar:1-nearToFar;
    for(let j=0;j<=1;j++){
     position.push(side*(quay-2.42),j?rise:-.34,z);
@@ -491,9 +492,14 @@ export async function makeBridgeRoute(location) {
    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nalong=shoreAlong;');
    shader.fragmentShader='varying float along;\n'+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\ndiffuseColor.a*=smoothstep(0.,.135,along)*(1.-smoothstep(.88,1.,along));');
+    `#include <map_fragment>
+    // Keep fine silhouette coverage while the two stretches crossfade.
+    diffuseColor.a=smoothstep(.15,.83,diffuseColor.a)*smoothstep(0.,.135,along)*(1.-smoothstep(.88,1.,along));
+    float luma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(luma),${london?'.12':'.06'});
+    `);
   };
-  material.customProgramCacheKey=()=> 'bank-photo-edge';
+  material.customProgramCacheKey=()=> london?'bank-photo-thames':'bank-photo-seine';
   materials.push(material);
   part(channel,geo,material,0,0,0);
  }
