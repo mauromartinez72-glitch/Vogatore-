@@ -1,0 +1,170 @@
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -7,6 +7,7 @@
+ import {riverProfiles} from './thames-route.js';
+ import {makeBridgeRoute} from './river-navigation3d.js';
+ import {makeWildlife} from './wildlife3d.js';
++import {makeRiverLife} from './river-life.js';
+ import {loadPhotoAssets} from './photo-assets.js';
+ import {makeLakeDetails} from './lake-details.js';
+ import {makeWaterEffects} from './water-effects3d.js';
+@@ -89,6 +90,12 @@
+  const existingObjects=new Set(scene.children);
+  const wildlife=makeWildlife(photos,scene,{preview:previewWildlife,seed:previewWildlife?1731:(Math.random()*0x100000000)>>>0,impact:(p,v,s)=>contact.impact(p,v,s)});
+  const wildlifeObjects=scene.children.filter(object=>!existingObjects.has(object));
++ const trafficWakes=Array.from({length:5},()=>new THREE.Vector4());
++ uniforms.trafficWakes={value:trafficWakes};
++ const riverLife=riverRoutes.size?await makeRiverLife(scene).catch(error=>{
++  console.warn('Fauna e traffico fluviale:',error);
++  return null;
++ }):null;
+  let location='lake',activeRoute=null,routeStart=0,routeSession=null;
+  function setLocation(value) {
+   const next=riverRoutes.get(value)??null;
+@@ -96,6 +103,7 @@
+   if(activeRoute)activeRoute.group.visible=false;
+   activeRoute=next;
+   location=next?value:'lake';
++  riverLife?.setLocation(location);
+   const urban=Boolean(next);
+   if(next){
+    routeStart=journey.distance;
+@@ -150,8 +158,9 @@
+    }
+    const position=activeRoute.update(journey.distance-routeStart,camera.aspect,clock);
+    uniforms.bridgeShade.value.set(position.axial,position.halfDepth);
+-  }
+-  else{environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
++   riverLife?.update(elapsed,journey.distance-routeStart,camera,trafficWakes);
++  }
++  else{riverLife?.update(0,0,camera,trafficWakes);environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
+   const active=state.running&&state.cadence>0;if(active){phase+=elapsed*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
+   const propulsion=Math.min(1,journey.speed/2);
+   if(!vr){
+@@ -185,7 +194,7 @@
+  }
+  function resize(){if(!renderer.xr.isPresenting){const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;camera.aspect=w/h;updateCameraFov();renderer.setSize(w,h,false)}}
+  addEventListener('resize',resize);if(!manual)renderer.setAnimationLoop(frame);onStatus('ready');
+- return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,waterEffects,locations:['lake',...riverRoutes.keys()],setLocation,step(dt=1/30,draw=true){renderer.setAnimationLoop(null);frame((last+dt)*1000,null,dt,draw);},dispose(){disposed=true;renderer.setAnimationLoop(null);removeEventListener('resize',resize);details.dispose();wildlife.dispose();for(const route of riverRoutes.values())route.dispose();waterEffects.dispose();filmTexture.dispose();renderer.dispose();env.dispose();pmrem.dispose();hdr.dispose()},async enterVR(){const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});rig.rotation.y=Math.PI;camera.position.set(0,0,0);await renderer.xr.setSession(session);session.addEventListener('end',()=>{rig.rotation.y=0;camera.position.set(0,1.28,-.18);camera.lookAt(0,.90,5)});return session}};
++ return {renderer,camera,rig,scene,boat,contact,journey,details,wildlife,riverLife,waterEffects,locations:['lake',...riverRoutes.keys()],setLocation,step(dt=1/30,draw=true){renderer.setAnimationLoop(null);frame((last+dt)*1000,null,dt,draw);},dispose(){disposed=true;renderer.setAnimationLoop(null);removeEventListener('resize',resize);details.dispose();wildlife.dispose();riverLife?.dispose();for(const route of riverRoutes.values())route.dispose();waterEffects.dispose();filmTexture.dispose();renderer.dispose();env.dispose();pmrem.dispose();hdr.dispose()},async enterVR(){const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});rig.rotation.y=Math.PI;camera.position.set(0,0,0);await renderer.xr.setSession(session);session.addEventListener('end',()=>{rig.rotation.y=0;camera.position.set(0,1.28,-.18);camera.lookAt(0,.90,5)});return session}};
+ }
+ async function startPhone(){const canvas=document.getElementById('scene3d');if(!canvas)return;
+  const selector=document.getElementById('rowingLocation');
+--- a/dist/app/water-shader.js
++++ b/dist/app/water-shader.js
+@@ -1,7 +1,7 @@
+ import {waterMask} from './lake-model.js';
+ import {contactGLSL} from './water-contact.js';
+ export function configureWaterShader(fragmentShader){return fragmentShader
+-  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform float londonLight;\nuniform vec2 bridgeShade;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
++  .replace('uniform vec3 waterColor;','uniform vec3 waterColor;\nuniform mat4 boatInverse;\nuniform float journey;\nuniform float river;\nuniform float londonLight;\nuniform vec4 trafficWakes[5];\nuniform vec2 bridgeShade;\nuniform float rowSpeed;\nuniform sampler2D waterSky;\nuniform sampler2D lakePanorama;\nuniform vec3 panoramaSize;\nuniform float panoramaAngle;\n'+contactGLSL+`
+ float lakeHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
+ `)
+@@ -14,6 +14,27 @@
+  vec2 slope=vec2(0.0);
+  vec2 drift=vec2(time*.12,time*.08);
+  p.y+=river*time*.42;
++ float boatFoam=0.;
++ if(river>.5){
++  for(int j=0;j<5;j++){
++   vec4 wake=trafficWakes[j];
++   if(wake.w<.01)continue;
++   vec2 offset=worldPosition.xz-wake.xy;
++   float aft=max(0.,-offset.y*wake.z);
++   float side=abs(offset.x);
++   float small=step(wake.w,.5);
++   float span=mix(31.,3.2,small);
++   float strength=mix(.75,.16,small);
++   float envelope=smoothstep(.04,mix(1.7,.3,small),aft)*(1.-smoothstep(span*.22,span,aft));
++   float arm=side-(aft*.32+mix(.80,.065,small));
++   float width=mix(.24,.065,small)+aft*.051;
++   float crest=exp(-abs(arm)/width)*envelope;
++   float waves=sin(aft*3.6+side*2.-time*2.7);
++   slope+=vec2(sign(offset.x)*.052,wake.z*.036)*crest*waves*strength;
++   float center=exp(-side/mix(.45,.095,small))*envelope;
++   boatFoam+=strength*(crest*.28+center*.44)*(.35+.65*lakeNoise(p*6.+time*.5));
++  }
++ }
+  vec2 q=p+vec2(sin(p.y*.71+time*.18),sin(p.x*.63-time*.17))*.23;
+  for(int j=0;j<12;j++){
+   float i=float(j);
+@@ -64,7 +85,7 @@
+  vec3 mirror=mix(directional,reflectionSample,realMirror)*mix(vec3(.72,.84,.87),vec3(.76,.80,.79),river);
+  float fr=clamp(reflectance,.0204,.92)*mix(1.,.79,river);
+  vec3 albedo=mix(transmission,mirror,fr);`)
+-  .replace('vec3 outgoingLight = albedo;',`vec3 outgoingLight=mix(albedo,vec3(.60,.77,.74),wakeEffect.z*.55)+specularLight*mix(.18,.085,river);
++  .replace('vec3 outgoingLight = albedo;',`vec3 outgoingLight=mix(mix(albedo,vec3(.57,.61,.58),clamp(boatFoam,0.,.37)),vec3(.60,.77,.74),wakeEffect.z*.55)+specularLight*mix(.18,.085,river);
+  vec3 halfDir=normalize(eyeDirection+sunDirection);
+  float nh=max(0.,dot(surfaceNormal,halfDir));
+  float sparkle=(1.3*pow(nh,330.)+.30*pow(nh,105.))*max(0.,dot(surfaceNormal,sunDirection));
+--- a/dist/app/app.js
++++ b/dist/app/app.js
+@@ -78,7 +78,8 @@
+ for(const [id,p] of Object.entries(VogataTraining.programs)){const o=document.createElement('option');o.value=id;o.textContent=p.name;$('programSelect').append(o)}
+ function describeProgram(){const p=VogataTraining.programs[program]||VogataTraining.programs.free;$('programSelect').value=program;status('programDescription',p.summary);status('workoutLaunch','Allenamento · '+p.name);const box=$('programStages');box.replaceChildren();let stages=p.stages;if(program==='intervals')stages=[stages[0],{name:'5 × (1 min ritmo + 2 min recupero)',seconds:900,min:16,max:28},stages.at(-1)];for(const stage of stages){const row=document.createElement('div');row.className='stage-row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=stage.name;b.textContent=Math.round(stage.seconds/60)+' min · '+stage.min+'–'+stage.max+' vog/min';row.append(a,b);box.append(row)}}
+ describeProgram();
+-$('workoutLaunch').onclick=()=>{$('programSelect').disabled=!!session;$('workoutPanel').showModal()};
++function openWorkout(){ $('programSelect').disabled=!!session; $('workoutPanel').showModal(); }
++ $('workoutLaunch').onclick=$('scenarioWorkout').onclick=openWorkout;
+ $('programSelect').onchange=()=>{if(session)return;program=$('programSelect').value;localStorage.setItem('vogata-program',program);describeProgram()};
+ $('soundToggle').onclick=async()=>{try{const enabled=await VogataSound.enable(!VogataSound.enabled);localStorage.setItem('vogata-sounds',enabled?'on':'off');updateSoundUI()}catch(e){notice('Audio non disponibile: '+e.message)}};
+ const savedVolume=Number(localStorage.getItem('vogata-sound-volume')||55);$('soundVolume').value=savedVolume;VogataSound.setVolume(savedVolume/100);
+--- a/dist/app/style.css
++++ b/dist/app/style.css
+@@ -53,3 +53,42 @@
+ #pulseSlot.pulse-loaded span{visibility:hidden}
+ .pulse-settings{margin:12px 0;padding:10px 0;border-top:1px solid #ffffff24;border-bottom:1px solid #ffffff24}
+ #pulseUrl{box-sizing:border-box;width:100%;margin:7px 0;padding:10px;border-radius:8px;color:#fff;background:#153640;border:1px solid #8caab2;font-size:14px}
++
++/* Keep the workout menu reachable in the unobstructed scenario view. */
++.scenario-workout { display: none; }
++body .cockpit .workout-launch, .scenario-workout {
++ align-items: center;
++ justify-content: flex-start;
++ gap: 7px;
++ min-height: 42px;
++ max-width: 100%;
++ padding: 6px 10px;
++ border: 1px solid #ecf8f54d;
++ border-radius: 9px;
++ background: #102a32a6;
++ color: #f5faf8;
++ font-size: clamp(11px, 1.15vw, 15px);
++ font-weight: 650;
++ line-height: 1.16;
++ backdrop-filter: blur(5px);
++ text-shadow: 0 1px 3px #00131c;
++}
++body .cockpit .workout-launch { display: inline-flex; }
++.scenario-workout {
++ position: fixed;
++ left: max(16px, env(safe-area-inset-left));
++ top: max(70px, calc(env(safe-area-inset-top) + 60px));
++ z-index: 4;
++}
++body.hud-hidden .scenario-workout { display: inline-flex; }
++.workout-launch::after, .scenario-workout::after {
++ content: "";
++ flex: 0 0 5px;
++ height: 5px;
++ border-right: 1px solid currentColor;
++ border-bottom: 1px solid currentColor;
++ transform: rotate(45deg) translateY(-2px);
++}
++@media (orientation: landscape) and (max-height: 550px) {
++ .scenario-workout { top: max(47px, calc(env(safe-area-inset-top) + 43px)); }
++}
+--- a/dist/app/index.html
++++ b/dist/app/index.html
+@@ -5,8 +5,9 @@
+ <header><a class="brand" href="../index.html" aria-label="Pagina di download"><svg viewBox="0 0 40 40"><path d="M4 25q8-8 16 0t16 0M4 32q8-8 16 0t16 0M10 8l20 15M30 8L10 23"/></svg><span>Vogata<span class="brand-sub">SUL LAGO</span></span></a><div class="top-right"><button id="spotify" class="spotify-btn" aria-label="Apri Spotify per scegliere la musica"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1DB954"/><path d="M5 9c4-1.4 9-1 13 1M6 12c3-1 7-0.7 11 1M7 15c2.5-.7 5-.4 8 .7" fill="none" stroke="#092b20" stroke-width="1.7" stroke-linecap="round"/></svg><span>Spotify</span></button><button id="toggleHud" class="text-btn" aria-pressed="false">Vista scenario</button><span id="modeBadge">ESPLORA</span><button id="connections" class="icon-btn" aria-label="Apri connessioni">☷</button></div></header>
+ <div class="location"><span id="locationName">LAGO ALPINO</span><h1>Segui il tuo ritmo.</h1><p id="hint">Collega il vogatore o attiva la fotocamera per iniziare.</p></div>
+ <div id="liveState" role="status"></div>
++<button id="scenarioWorkout" class="scenario-workout" aria-haspopup="dialog" aria-controls="workoutPanel">Allenamento</button>
+ <section class="cockpit" aria-label="Cruscotto allenamento">
+- <div class="hud-left"><button id="workoutLaunch" class="workout-launch">Allenamento · Libero</button><div class="hud-time">Tempo <strong id="timer">00:00</strong><span id="totalTime"></span></div><div id="sessionState">PRONTO A PARTIRE</div></div>
++ <div class="hud-left"><button id="workoutLaunch" class="workout-launch" aria-haspopup="dialog" aria-controls="workoutPanel">Allenamento · Libero</button><div class="hud-time">Tempo <strong id="timer">00:00</strong><span id="totalTime"></span></div><div id="sessionState">PRONTO A PARTIRE</div></div>
+  <div class="hud-center"><div id="paceGuide" class="pace-guide" data-state="idle"><svg class="pace-arc" viewBox="0 0 240 126" aria-hidden="true"><path class="arc arc-down" d="M13 117 A107 107 0 0 1 55 32"/><path class="arc arc-ok" d="M61 27 A107 107 0 0 1 179 27"/><path class="arc arc-up" d="M185 32 A107 107 0 0 1 227 117"/></svg><div class="pace-labels"><span data-pace="down">↓<br>DIMINUISCI</span><span data-pace="ok">✓<br>OK</span><span data-pace="up">↑<br>AUMENTA</span></div><div class="cadence-value"><strong id="cadence">—</strong><span>vog/min</span></div></div><small id="paceMessage" role="status" aria-live="polite">Ritmo libero</small><small id="cadenceSource">In attesa di dati</small></div>
+  <div id="programGuide" class="hud-progress" hidden><div class="course-progress"><b>START</b><progress id="programProgress" max="1" value="0" aria-label="Avanzamento del programma"></progress><b>FINISH</b></div><span>Avanzamento</span><strong id="coursePercent">0%</strong><span id="programStage">Ritmo libero</span><span id="programTarget"></span></div>
+  <div class="hud-bottom-left"><div class="hud-metric"><span class="metric-label"><span class="heart">♡</span> BATTITI</span><p id="nativeHeartDisplay"><strong id="bpm">—</strong> bpm</p><div id="pulseSlot" hidden aria-label="Widget battiti PULSOID"><span>—</span></div><small id="pulseSource" hidden>PULSOID · widget online</small><small id="heartSource">Watch non connesso</small></div><div class="hud-metric"><span class="metric-label">VOGATE</span><p><strong id="strokeCount">0</strong></p></div></div>
