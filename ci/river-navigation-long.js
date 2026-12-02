@@ -1,0 +1,946 @@
+import * as THREE from './vendor/three.module.js';
+
+import {riverItineraries,positionAlong} from './river-itinerary.js';
+
+const sectionLength=96,bridgeCenter=89,bridgeWidth=104,bridgeDepth=24;
+const archSpan=bridgeWidth/2;
+const quayLevel=3.78;
+const archHeight=x=>2.30+5.25*Math.sqrt(Math.max(0,1-(x/archSpan)**2));
+
+export async function makeBridgeRoute(location) {
+ const london=location==='thames';
+ const itinerary=riverItineraries[location],quay=london?72:46;
+ const loader=new THREE.TextureLoader();
+ const images=['media/thames/embankment.webp',london?'media/paris-3d/ciel-du-tamigi.webp':'media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
+  'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',
+  ...(london?['media/paris-3d/westminster-palace.webp','media/paris-3d/county-photographic.webp']:[])];
+ const [bankTextures,bridgeTextures,landmark,facadeTextures,cityTextures]=await Promise.all([
+  Promise.all(images.map(name=>loadTexture(name,true))),
+  Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
+   name,await loadTexture(`media/paris-3d/bridge-${name}-color.webp`,true,true),
+   await loadTexture(`media/paris-3d/bridge-${name}-surface.webp`,false,true),
+  ])),
+  loadTexture(london?'media/paris-3d/elizabeth-tower.webp':'media/paris-3d/tour-eiffel.webp',true),
+  Promise.all((london?['westminster-span-0','westminster-span-1','westminster-span-2']:['alexandre-relief'])
+   .map(name=>loadTexture(`media/paris-3d/${name}.webp`,true))),
+  Promise.all(['south-bank','city-glass','warehouse-arches','warehouse-balconies','new-crane-wharf']
+   .map(name=>loadTexture(`media/river-itinerary/${name}.webp`,true))),
+ ]);
+ async function loadTexture(path,color, repeat=false){
+  const texture=await loader.loadAsync(new URL(path,import.meta.url));
+  if(color)texture.colorSpace=THREE.SRGBColorSpace;
+  if(repeat)texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.anisotropy=4;
+  return texture;
+ }
+ const [stone,sky,...facades]=bankTextures;
+ const shoreTextures=facades.splice(4);
+ for(const photo of [...shoreTextures,...cityTextures,...facades])photo.anisotropy=8;
+ landmark.anisotropy=8;
+ const foliage=facades.pop();
+ const surfaces=new Map(bridgeTextures.map(([name,color,detail])=>[name,{color,detail}]));
+ stone.wrapS=stone.wrapT=sky.wrapS=THREE.RepeatWrapping;
+ const group=new THREE.Group();
+ group.name=london?'Tamigi navigabile in 3D':'Senna navigabile in 3D';
+ group.visible=false;
+ const channel=new THREE.Group(),deck=new THREE.Group();
+ deck.name=london?'Westminster Bridge':'Pont Alexandre III';
+ group.add(channel);
+ channel.add(deck);
+ deck.position.z=bridgeCenter;
+ const houseFinishes=facades.map(map=>new THREE.MeshStandardMaterial({map,roughness:.89,envMapIntensity:.22}));
+ // The alpha of each linear normal texture carries its registered roughness map.
+ // Rock faces also pick up dampness and accumulated discoloration at the waterline.
+ function bridgeFinish(surface,settings,{wetStone=false,photo=null}={}){
+  const {color,detail}=surfaces.get(surface);
+  const shaded=new THREE.MeshStandardMaterial({
+   map:photo??color,normalMap:detail,normalScale:new THREE.Vector2(.56,.56),
+   ...settings,
+  });
+  const shaderKey=Number(wetStone)+2*Number(Boolean(photo));
+  shaded.customProgramCacheKey=()=>`bridge-photographic-${shaderKey}`;
+  shaded.onBeforeCompile=shader=>{
+   if(photo){
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',
+     '#include <uv_vertex>\nvNormalMapUv *= vec2(3.0,8.0);');
+   }
+   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+    'float roughnessFactor = roughness * mix(.67,1.14,texture2D(normalMap,vNormalMapUv).a);');
+   if(wetStone){
+    shader.vertexShader='varying vec3 bridgePoint; varying float vaultFacing;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+     '#include <begin_vertex>\nbridgePoint=position;vaultFacing=normal.y;');
+    shader.fragmentShader='varying vec3 bridgePoint; varying float vaultFacing;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+     #include <color_fragment>
+     float stoneStreak = sin(bridgePoint.x*1.72+sin(bridgePoint.z*2.15))*.48
+                        +sin(bridgePoint.z*1.37+bridgePoint.x*.91)*.32;
+     float moisture = 1.0-smoothstep(.22,1.36,bridgePoint.y+stoneStreak*.34);
+     vec3 stoneMottle = mix(vec3(.81,.83,.80),vec3(1.09,1.07,1.02),.5+stoneStreak*.48);
+     float vaultShade=mix(1.,.72,smoothstep(.18,.84,-vaultFacing));
+     diffuseColor.rgb *= vaultShade * stoneMottle * mix(vec3(1.),vec3(.48,.53,.44),moisture*.78);
+    `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+     '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vaultShade * stoneMottle * (1.-.63*moisture);');
+    shader.fragmentShader=shader.fragmentShader.replace('float roughnessFactor = roughness *',
+     'float roughnessFactor = mix(roughness, .61, moisture*.59) *');
+   }
+  };
+  if(!photo)shaded.userData.metreUV=surface==='paint'||surface==='iron'?[1.65,1.65]:[3.15,2.1];
+  return shaded;
+ }
+ const dark=new THREE.MeshStandardMaterial({color:0x242e34,roughness:.77,metalness:.18});
+ const iron=new THREE.MeshStandardMaterial({color:0x40525b,roughness:.67,metalness:.32,envMapIntensity:.55});
+ const gilding=bridgeFinish('iron',{color:0xc39a46,roughness:.50,metalness:.48,envMapIntensity:.76});
+ const ashlar=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.105,color:0xfff0d7,emissive:0xddc9a9,emissiveMap:stone,emissiveIntensity:.70,roughness:.91});
+ const cutwater=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.13,color:0xc2b59b,emissive:0xc4b698,emissiveMap:stone,emissiveIntensity:.44,roughness:.95});
+ const capstone=new THREE.MeshStandardMaterial({color:0xc5b6a0,emissive:0xb09e82,emissiveIntensity:.12,roughness:.83});
+ const masonry=bridgeFinish('ashlar',{color:0xfff1d8,emissive:0xe5d6bd,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.76,roughness:.89},{wetStone:true});
+ const pierStone=bridgeFinish(london?'granite':'ashlar',{
+  color:london?0xf3efe2:0xcfc0a4,emissive:0xc8beac,
+  emissiveMap:surfaces.get(london?'granite':'ashlar').color,emissiveIntensity:.74,roughness:.91,
+ },{wetStone:true});
+ const coping=bridgeFinish('granite',{color:0xe5d6bd,emissive:0xc8bb9e,emissiveMap:surfaces.get('granite').color,emissiveIntensity:.56,roughness:.88});
+ const archStone=bridgeFinish('ashlar',{color:0xfff7e6,emissive:0xeee0ca,emissiveMap:surfaces.get('ashlar').color,emissiveIntensity:.89,roughness:.90,side:THREE.DoubleSide},{wetStone:true});
+ const paintedSteel=bridgeFinish('paint',{color:0xc8d4cd,emissive:0x839d98,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.22,metalness:.23,roughness:.68,envMapIntensity:.53});
+ const structuralIron=bridgeFinish('iron',{color:0x9ca8a7,emissive:0x82918d,emissiveMap:surfaces.get('iron').color,emissiveIntensity:.27,metalness:.54,roughness:.74,envMapIntensity:.55});
+ const paving=new THREE.MeshStandardMaterial({color:0x76736c,roughness:.92});
+ const roof=new THREE.MeshStandardMaterial({color:0x42464c,roughness:.84});
+ const glass=new THREE.MeshStandardMaterial({color:0xe9d7ab,emissive:0xffae51,emissiveIntensity:.12,roughness:.48});
+ const vegetation=new THREE.MeshStandardMaterial({map:foliage,alphaTest:.49,side:THREE.DoubleSide,roughness:1,envMapIntensity:.24});
+ const materials=[...houseFinishes,dark,iron,gilding,ashlar,cutwater,capstone,masonry,pierStone,coping,structuralIron,paving,roof,glass,vegetation,archStone,paintedSteel];
+ const cube=new THREE.BoxGeometry(1,1,1),ball=new THREE.SphereGeometry(1,10,7),peg=new THREE.CylinderGeometry(1,1,1,10),plane=new THREE.PlaneGeometry(1,1);
+ const geometries=[cube,ball,peg,plane];
+ function part(parent,geometry,finish,x,y,z,sx=1,sy=1,sz=1){
+  const item=new THREE.Mesh(geometry,finish);
+  item.position.set(x,y,z);
+  item.scale.set(sx,sy,sz);
+  parent.add(item);
+  return item;
+ }
+ function box(parent,finish,x,y,z,w,h,d){
+  return part(parent,cube,finish,x,y,z,w,h,d);
+ }
+ function rail(parent,finish,x1,y1,z1,x2,y2,z2,width){
+  const vector=new THREE.Vector3(x2-x1,y2-y1,z2-z1);
+  const beam=box(parent,finish,(x1+x2)/2,(y1+y2)/2,(z1+z2)/2,width,vector.length(),width);
+  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),vector.normalize());
+  return beam;
+ }
+
+ // The photographed iron follows the opening in the modeled structure.
+ // Each stripe is rendered in world space and participates in the water reflection.
+ function facingStrip(parent,finish,x,width,z,bottom,top){
+  const pos=[],uv=[],tri=[];
+  const columns=48;
+  for(let i=0;i<=columns;i++){
+   const u=i/columns, localX=(u-.5)*width;
+   pos.push(x+localX,bottom(localX),z,x+localX,top(localX),z);
+   const texU=z<0?1-u:u;
+   uv.push(texU,0,texU,1);
+   if(i<columns){const n=i*2;tri.push(n,n+2,n+1,n+1,n+2,n+3);}
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(tri);
+  geo.computeVertexNormals();
+  geometries.push(geo);
+  return part(parent,geo,finish,0,0,0);
+ }
+ const photoFaces=facadeTextures.map(map=>new THREE.MeshBasicMaterial({
+  map,side:THREE.DoubleSide,toneMapped:false,alphaTest:london?0:.45,
+ }));
+ materials.push(...photoFaces);
+
+ // Closed meshes for the deck and ribs; the ellipse below is an open navigable passage.
+ function archSolid(span,zMin,zMax,bottom,top){
+  const position=[],uv=[];
+  function face(a,b,c,d,verticalAxis){
+   for(const vertex of [a,b,c,a,c,d]){
+    position.push(...vertex);
+    uv.push(vertex[verticalAxis===0?2:0]/4.3,vertex[verticalAxis===2?2:1]/2.8);
+   }
+  }
+  for(let i=0;i<64;i++){
+   const x0=-span+2*span*i/64,x1=-span+2*span*(i+1)/64;
+   const y0=bottom(x0),y1=bottom(x1),t0=top(x0),t1=top(x1);
+   face([x0,y0,zMin],[x1,y1,zMin],[x1,y1,zMax],[x0,y0,zMax],2);
+   face([x0,t0,zMax],[x1,t1,zMax],[x1,t1,zMin],[x0,t0,zMin],2);
+   face([x1,y1,zMin],[x0,y0,zMin],[x0,t0,zMin],[x1,t1,zMin],1);
+   face([x0,y0,zMax],[x1,y1,zMax],[x1,t1,zMax],[x0,t0,zMax],1);
+  }
+  for(const x of [-span,span]){
+   const y=bottom(x),t=top(x);
+   const corners=[[x,y,zMin],[x,y,zMax],[x,t,zMax],[x,t,zMin]];
+   if(x>0)corners.reverse();
+   face(...corners,0);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  geometries.push(geo);
+  return geo;
+ }
+
+ // Cutwaters use the actual pointed profile on both faces and extend below the river.
+ function stonePier(parent,x,base,top,width,depth,tip){
+  const half=width/2,z=depth/2;
+  const shape=new THREE.Shape();
+  shape.moveTo(-half,-z+tip);shape.lineTo(0,-z);shape.lineTo(half,-z+tip);
+  shape.lineTo(half,z-tip);shape.lineTo(0,z);shape.lineTo(-half,z-tip);shape.closePath();
+  const geometry=new THREE.ExtrudeGeometry(shape,{depth:top-base,bevelEnabled:false});
+  geometry.rotateX(-Math.PI/2);
+  const position=geometry.getAttribute('position'),normal=geometry.getAttribute('normal'),uv=geometry.getAttribute('uv');
+  for(let i=0;i<position.count;i++){
+   const horizontal=Math.abs(normal.getX(i))>Math.abs(normal.getZ(i))?position.getZ(i):position.getX(i)+x;
+   uv.setXY(i,horizontal/4.3,(position.getY(i)+base)/2.8);
+  }
+  geometries.push(geometry);
+  part(parent,geometry,pierStone,x,base,0);
+  part(parent,geometry,coping,x,top-.24,0,1.055,.25/(top-base),1.008);
+ }
+ function voussoirs(parent,x,span,rise,spring,faceZ){
+  const direction=Math.sign(faceZ);
+  const position=[],uv=[];
+  const stones=24;
+  for(let n=0;n<stones;n++){
+   const a=Math.PI*(n+.035)/stones,b=Math.PI*(n+.965)/stones;
+   const point=(angle,border)=>[
+    x+(span+border)*Math.cos(angle),spring+(rise+border)*Math.sin(angle),
+    faceZ+direction*(.04+border*.22),
+   ];
+   const corners=[point(a,.035),point(b,.035),point(b,.48),point(a,.48)];
+   const start=.09+(n%3)*.255;
+   const stoneUvs=[[start,.32],[start+.17,.32],[start+.17,.46],[start,.46]];
+   const indices=direction>0?[3,2,1,3,1,0]:[0,1,2,0,2,3];
+   for(const index of indices){
+    position.push(...corners[index]);
+    uv.push(...stoneUvs[index]);
+   }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  // The face tiles are lit from both approaches, with gaps showing the stone behind.
+  geometries.push(geo);
+  return part(parent,geo,archStone,0,0,0);
+ }
+
+ if(!london){
+  const paleFascia=bridgeFinish('paint',{color:0xf0eee3,roughness:.72,metalness:.20,
+   emissive:0xcfcbc0,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.39});
+  materials.push(paleFascia);
+  for(const x of [-49,49])tiledBlock(deck,masonry,x,2.38,0,6.1,7.96,bridgeDepth+.76);
+  box(deck,paintedSteel,0,8.52,0,bridgeWidth,.26,bridgeDepth).castShadow=true;
+  // Fifteen cast-steel ribs and transverse bracing are visible from the river.
+  for(let n=-7;n<=7;n++){
+   const z=n*1.65;
+   part(deck,archSolid(archSpan,z-.085,z+.085,x=>archHeight(x)-.27,x=>archHeight(x)+.37),paintedSteel,0,0,0).castShadow=true;
+   part(deck,archSolid(archSpan,z-.22,z+.22,x=>archHeight(x)-.35,x=>archHeight(x)-.25),structuralIron,0,0,0);
+   for(let x=-46;x<=46;x+=4.2){
+    rail(deck,paintedSteel,x,archHeight(x)+.26,z,x+1.6,8.40,z,.11);
+   }
+  }
+  for(let x=-47;x<=47;x+=4.5){
+   const y=archHeight(x)+.03;
+   box(deck,paintedSteel,x,y,0,.19,.28,bridgeDepth+.05);
+   box(deck,structuralIron,x,y-.16,0,.34,.075,bridgeDepth+.05);
+  }
+  for(const side of [-1,1]){
+   const z=side*bridgeDepth/2;
+   part(deck,archSolid(archSpan,z-.25,z+.25,x=>archHeight(x)-.34,x=>archHeight(x)+.38),paintedSteel,0,0,0);
+   part(deck,archSolid(archSpan,z-.29,z+.29,x=>archHeight(x)-.24,x=>archHeight(x)-.15),structuralIron,0,0,0);
+   box(deck,paleFascia,0,8.56,z,bridgeWidth,.24,.63);
+   const fascia=archSolid(archSpan,z+side*.26-.09,z+side*.26+.09,
+    x=>archHeight(x)-.27,()=>8.46);
+   part(deck,fascia,paleFascia,0,0,0);
+   box(deck,paleFascia,0,9.77,z,bridgeWidth,.11,.21);
+   box(deck,paleFascia,0,8.94,z,bridgeWidth,.15,.23);
+   for(let x=-50;x<=50;x+=.82){
+    part(deck,peg,paleFascia,x,9.31,z,.088,.60,.088);
+    part(deck,ball,paleFascia,x,9.30,z,.10,.245,.10);
+   }
+   for(let x=-47;x<=47;x+=1.05){
+    const y=archHeight(x)+.14;
+    part(deck,ball,structuralIron,x,y,z+side*.263,.045,.045,.027);
+   }
+   for(let x=-44;x<=44;x+=4.4){
+    if(Math.abs(x)<6)continue;
+    const y=archHeight(x)+.32,zFace=z+side*.39;
+    rail(deck,paintedSteel,x-.32,y,zFace,x-.32,8.35,zFace,.13);
+    part(deck,ball,gilding,x,y,zFace,.18,.16,.07);
+    for(const direction of [-1,1]){
+     rail(deck,gilding,x,y-.06,zFace,x+direction*.45,y-.12,zFace,.078);
+     rail(deck,gilding,x+direction*.45,y-.12,zFace,x+direction*.87,y+.08,zFace,.078);
+    }
+   }
+   facingStrip(deck,photoFaces[0],0,11.4,z+side*.49,()=>7.33,()=>10.87);
+  }
+ }
+ function streetlamp(parent,x,y,z,ornate=false){
+  part(parent,peg,dark,x,y+1.48,z,.076,2.95,.076);
+  part(parent,peg,structuralIron,x,y+.16,z,.195,.32,.195);
+  part(parent,ball,glass,x,y+3.12,z,.18,.27,.18);
+  part(parent,ball,dark,x,y+3.37,z,.205,.09,.205);
+  if(ornate){
+   for(const side of [-1,1]){
+    rail(parent,dark,x,y+2.35,z,x+side*.57,y+2.70,z,.065);
+    part(parent,ball,glass,x+side*.57,y+2.81,z,.15,.23,.15);
+    part(parent,ball,dark,x+side*.57,y+3.03,z,.17,.08,.17);
+   }
+  }
+ }
+ if(london){
+  const green=bridgeFinish('paint',{color:0x79977d,emissive:0x58755e,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.24,metalness:.24,roughness:.72,envMapIntensity:.47});
+  materials.push(green);
+  const halfSpan=bridgeWidth/14;
+  deck.scale.z=2/3;
+  for(let n=-3;n<=3;n++){
+   const x=n*halfSpan*2;
+   const curve=u=>1.15+4.72*Math.sqrt(Math.max(0,1-(u/halfSpan)**2));
+   box(deck,green,x,6.65,0,halfSpan*2,.24,bridgeDepth).castShadow=true;
+   // Curved members and cross-bracing sit below the road deck and behind the face.
+   for(const z of [-10.8,-7.2,-3.6,0,3.6,7.2,10.8]){
+    part(deck,archSolid(halfSpan,z-.19,z+.19,u=>curve(u)-.14,u=>curve(u)+.30),green,x,0,0).castShadow=true;
+    for(const offset of [-5.4,-3.1,0,3.1,5.4]){
+     const y=curve(offset)+.28;
+     box(deck,green,x+offset,(y+6.53)/2,z,.135,Math.max(.05,6.53-y),.12);
+    }
+   }
+   for(const offset of [-5,-2.5,0,2.5,5]){
+    const y=curve(offset)+.21;
+    box(deck,structuralIron,x+offset,y,0,.12,.17,bridgeDepth);
+   }
+   for(const sign of [-1,1]){
+    const z=sign*12.21;
+    facingStrip(deck,photoFaces[((n%3)+3)%3],x,halfSpan*2,z,u=>curve(u)-.13,()=>6.76);
+    part(deck,archSolid(halfSpan,z-.13,z+.13,u=>curve(u)-.18,u=>curve(u)-.055),green,x,0,0);
+   }
+  }
+  for(let n=-3.5;n<=3.5;n++){
+   const x=n*halfSpan*2;
+   stonePier(deck,x,-1.7,4.76,1.92,bridgeDepth+3.1,2.1);
+   for(const z of [-12.14,12.14]){
+    streetlamp(deck,x,7.63,z,true);
+    tiledBlock(deck,masonry,x,5.4,z,1.47,1.8,.82);
+   }
+  }
+  for(const z of [-12.12,12.12]){
+   box(deck,green,0,6.70,z,bridgeWidth,.30,.48);
+   box(deck,green,0,7.88,z,bridgeWidth,.14,.25);
+   for(let x=-51;x<51;x+=1.3){
+    box(deck,green,x,7.32,z,.09,1,.16);
+    rail(deck,green,x+.09,6.91,z,x+1.12,7.73,z,.068);
+    rail(deck,green,x+.09,7.73,z,x+1.12,6.91,z,.068);
+   }
+  }
+ }else{
+ for(const z of [-12.24,12.24])for(const x of [-37,-24,-12,0,12,24,37])streetlamp(deck,x,8.70,z,true);
+ for(const x of [-47,47])for(const z of [-12.2,12.2]){
+  tiledBlock(deck,masonry,x,8.24,z,4.2,16.9,4.25);
+  for(const y of [2.4,4.1,14.95,15.75])box(deck,coping,x,y,z,4.43,.22,4.51);
+  box(deck,coping,x,16.45,z,4.7,.58,4.6);
+  box(deck,gilding,x,17,z,2.45,.60,2.36);
+  // Approximate gilded winged ornaments above each stone end pier.
+  part(deck,ball,gilding,x,18,z,.93,.68,.43);
+  const body=part(deck,ball,gilding,x-.68,18.55,z,.31,.76,.38);body.rotation.z=.33;
+  part(deck,ball,gilding,x-.98,19.04,z,.37,.31,.29);
+  for(const f of [-1,1]){
+   const wing=part(deck,ball,gilding,x+.40,18.62,z+f*.42,.23,.88,.13);
+   wing.rotation.z=-.49;wing.rotation.x=f*.40;
+   rail(deck,gilding,x-.53,17.92,z+f*.17,x-1.09,17.35,z+f*.25,.14);
+   rail(deck,gilding,x+.68,17.94,z+f*.15,x+.76,17.35,z+f*.25,.15);
+  }
+ }
+
+ }
+ // The third crossing shares the same world and has its own traversable opening.
+ const additional=new THREE.Group();
+ additional.name=london?'Hungerford e Golden Jubilee Bridges':'Pont de l’Archevêché';
+ additional.position.z=london?182:34;
+ channel.add(additional);
+ if(london){
+  const pale=bridgeFinish('paint',{color:0xf2eee6,metalness:.15,roughness:.66,envMapIntensity:.49});
+  materials.push(pale);
+  box(additional,structuralIron,0,6.57,0,bridgeWidth,.48,7.3).castShadow=true;
+  for(const z of [-3.45,-1.15,1.15,3.45]){
+   box(additional,structuralIron,0,6.18,z,bridgeWidth,1.26,.19);
+   box(additional,structuralIron,0,5.57,z,bridgeWidth,.11,.44);
+  }
+  for(let x=-49;x<50;x+=2.05){
+   box(additional,structuralIron,x,6.0,0,.105,.32,7.26);
+   for(const z of [-3.57,3.57]){
+    box(additional,structuralIron,x,6.3,z,.095,1.25,.13);
+    part(additional,ball,structuralIron,x,5.75,z,.075,.075,.045);
+   }
+  }
+  for(const z of [-5,5]){
+   const outward=Math.sign(z);
+   box(additional,pale,0,6.05,z,bridgeWidth,.42,2.4);
+   for(let x=-50;x<50;x+=1.45)box(additional,pale,x,6.53,z+outward*1.09,.042,.85,.042);
+   box(additional,pale,0,6.49,z,bridgeWidth,.08,.14);
+   for(const base of [-38,-19,19,38]){
+    rail(additional,pale,base,6.1,z,base+Math.sign(base)*2.65,14.4,z+outward*1.6,.24);
+    for(const offset of [-9,-6,-3,3,6,9]){
+     rail(additional,pale,base+Math.sign(base)*2.65,14.4,z+outward*1.6,base+offset,6.30,z+outward*1.07,.041);
+    }
+   }
+  }
+  for(const x of [-39,-16,16,39]){
+   stonePier(additional,x,-1.7,4.6,2.38,11.8,1.8);
+   box(additional,structuralIron,x,4.95,0,2.36,.74,7.45);
+   for(const z of [-5,5])rail(additional,pale,x,4.49,z*.42,x,5.87,z+Math.sign(z)*.93,.19);
+  }
+ }else{
+  for(const [x,span] of [[-33,15],[0,18],[33,15]]){
+   const rise=x===0?3.62:3.26;
+   const arch=u=>1.12+rise*Math.sqrt(Math.max(0,1-(u/span)**2));
+   const vault=part(additional,archSolid(span,-3.6,3.6,arch,()=>5.45),masonry,x,0,0);
+   vault.castShadow=true;
+   for(const z of [-3.6,3.6])voussoirs(additional,x,span,rise,1.12,z);
+  }
+  for(const x of [-48,-18,18,48])stonePier(additional,x,-1.6,2.91,2.05,9.3,1.38);
+  for(const z of [-3.65,3.65]){
+   tiledBlock(additional,masonry,0,5.81,z,96,.79,.37);
+   box(additional,coping,0,6.21,z,96,.17,.48);
+  }
+ }
+
+ // The downstream crossing is present in the same scene, including through the first arch.
+ const downstream=new THREE.Group();
+ downstream.name=london?'Tower Bridge':'Pont d’Iéna';
+ downstream.position.z=275;
+ channel.add(downstream);
+ if(london){
+  const blue=bridgeFinish('paint',{color:0x6799b3,emissive:0x42627c,emissiveMap:surfaces.get('paint').color,emissiveIntensity:.19,roughness:.64,metalness:.27});
+  const towerMaps=await loader.loadAsync(new URL('media/thames/tower-bridge.webp',import.meta.url));
+  towerMaps.colorSpace=THREE.SRGBColorSpace;
+  const towerFace=bridgeFinish('granite',{emissiveMap:towerMaps,emissive:0xbab5a5,emissiveIntensity:.50,roughness:.88},{photo:towerMaps});
+  materials.push(blue,towerFace);shoreTextures.push(towerMaps);
+  const towerRoof=new THREE.ConeGeometry(1,1,4,1,false,Math.PI/4);
+  geometries.push(towerRoof);
+  box(downstream,structuralIron,0,7.14,0,.12,.98,12.7);
+  for(const side of [-1,1]){
+   box(downstream,structuralIron,side*12.01,7.16,0,23.96,1.04,12.7).castShadow=true;
+   box(downstream,structuralIron,side*38,7.16,0,28,1.04,12.7).castShadow=true;
+   for(let x=side*1.6;Math.abs(x)<52;x+=side*1.6)box(downstream,blue,x,6.66,0,.11,.16,12.8);
+  }
+  for(const x of [-24,24]){
+   stonePier(downstream,x,-1.5,3.53,12.1,18.9,2.25);
+   box(downstream,towerFace,x,17,0,9.3,28,12.8);
+   for(const y of [4.23,9.30,20.8,26.9,30.5])box(downstream,coping,x,y,0,10.0,y===30.5?1.40:.28,13.32);
+   for(const dx of [-4.25,4.25]){
+    for(const dz of [-5.68,5.68])tiledBlock(downstream,masonry,x+dx,16.1,dz,1.16,25.39,1.62);
+   }
+   part(downstream,towerRoof,roof,x,34.8,0,7.2,8.2,9.7);
+   for(const dx of [-3.6,3.6])for(const dz of [-5,5]){
+    box(downstream,masonry,x+dx,29,dz,1.65,8,1.65);
+    part(downstream,towerRoof,roof,x+dx,34,dz,1.55,3.3,1.55);
+   }
+  }
+  for(const z of [-5.95,5.95]){
+   box(downstream,blue,0,22.64,z,48,.26,1.40);
+   box(downstream,blue,0,24.70,z,48,.24,1.40);
+   for(let x=-23;x<23;x+=2.35){
+    rail(downstream,blue,x,22.7,z,x+2.35,24.66,z,.105);
+    rail(downstream,blue,x,24.66,z,x+2.35,22.7,z,.105);
+    box(downstream,blue,x,23.68,z,.14,2.12,.28);
+   }
+   box(downstream,blue,0,8.53,z,104,.14,.21);
+   for(let x=-49;x<50;x+=2.1)box(downstream,blue,x,8.18,z,.12,.63,.17);
+   for(const sign of [-1,1]){
+    for(let i=0;i<14;i++){
+     const a=i/14,b=(i+1)/14;
+     const cableY=t=>8.7+14*(1-t)**2;
+     rail(downstream,blue,sign*(24+28*a),cableY(a)+.21,z,sign*(24+28*b),cableY(b)+.21,z,.079);
+     rail(downstream,blue,sign*(24+28*a),cableY(a),z,sign*(24+28*b),cableY(b),z,.23);
+     if(i>0)rail(downstream,blue,sign*(24+28*a),8.36,z,sign*(24+28*a),cableY(a),z,.13);
+    }
+   }
+  }
+ }else{
+  const spring=1.38,rise=4.14,span=9.6;
+  for(const x of [-38.4,-19.2,0,19.2,38.4]){
+   const curve=u=>spring+rise*Math.sqrt(Math.max(0,1-(u/span)**2));
+   part(downstream,archSolid(span,-7.35,7.35,curve,()=>6.75),masonry,x,0,0).castShadow=true;
+   for(const z of [-7.35,7.35])voussoirs(downstream,x,span,rise,spring,z);
+  }
+  for(const x of [-48,-28.8,-9.6,9.6,28.8,48]){
+   stonePier(downstream,x,-1.65,4.24,2.46,18.55,2.1);
+   for(const side of [-1,1]){
+    const z=side*7.42;
+    // Napoleon's eagle reliefs sit in the stone spandrels above the piers.
+    part(downstream,ball,coping,x,5.48,z,.57,.60,.115);
+    part(downstream,ball,pierStone,x,5.51,z+side*.13,.12,.33,.079);
+    for(const direction of [-1,1]){
+     const wing=part(downstream,ball,pierStone,x+direction*.20,5.60,z+side*.14,.25,.085,.064);
+     wing.rotation.z=direction*.29;
+    }
+    part(downstream,ball,pierStone,x+.071,5.75,z+side*.16,.10,.079,.062);
+   }
+  }
+  for(const z of [-7.48,7.48]){
+   tiledBlock(downstream,masonry,0,7.11,z,96,.89,.52);
+   box(downstream,coping,0,7.62,z,96,.18,.68);
+   box(downstream,coping,0,6.72,z,96,.21,.56);
+   for(const x of [-38,-19,0,19,38])streetlamp(downstream,x,7.58,z);
+  }
+
+ }
+
+ // The photo cutouts stay upright and hold their proportions as the boat draws abreast.
+ const height=london?42:112;
+ const landmarkFinish=new THREE.MeshBasicMaterial({map:landmark,color:london?0xdccfbf:0xf2efeb,alphaTest:.53,alphaToCoverage:true,toneMapped:false,side:THREE.DoubleSide});
+ materials.push(landmarkFinish);
+ const landmarks=[];
+ const station=name=>itinerary.crossings.find(crossing=>crossing.name===name).distance;
+ const register=(object,distance,lateral=0,turn=0)=>{
+  channel.add(object);
+  landmarks.push({object,distance,lateral,turn});
+ };
+ const tower=part(channel,plane,landmarkFinish,0,quayLevel+height/2,0,height*landmark.image.width/landmark.image.height,height,1);
+ tower.name=london?'Elizabeth Tower':'Tour Eiffel';
+ register(tower,london?station('Westminster Bridge')-34:station('Pont d’Iéna')+98,quay+(london?11:78),null);
+
+ // Build depth in front of and behind the bridge: walls, terraces, trees, and roof volumes.
+ function tiledBlock(parent,finish,x,y,z,w,h,d){
+  const geometry=new THREE.BoxGeometry(w,h,d);
+  const vertex=geometry.getAttribute('position'),normal=geometry.getAttribute('normal'),uv=geometry.getAttribute('uv');
+  for(let i=0;i<vertex.count;i++){
+   const bankFace=Math.abs(normal.getX(i))>.5;
+   uv.setXY(i,(bankFace?vertex.getZ(i)+z:vertex.getX(i)+x)/4.3,(vertex.getY(i)+y)/2.8);
+  }
+  geometries.push(geometry);
+  return part(parent,geometry,finish,x,y,z);
+ }
+ function house(parent,side,x,z,w,h,variant,style){
+  const baseY=quayLevel+.24;
+  const depth=(style==='office'?19:12)+(variant%3)*1.3;
+  const industrial=style==='warehouse',modern=style==='office';
+  const finish=industrial?warehouseFinishes[variant%2]:modern?officeFinishes[variant%2]:houseFinishes[variant%houseFinishes.length];
+  const y=baseY+h/2;
+  tiledBlock(parent,cutwater,x,quayLevel+.09,z,depth+.34,.54,w+.24);
+  box(parent,finish,x,y,z,depth,h,w);
+  box(parent,capstone,x,baseY+h+.13,z,depth+.78,.38,w+.65);
+  if(modern){
+   for(const zOffset of [-w*.33,w*.33])box(parent,roof,x-side*(depth*.5+.035),y,z+zOffset,.18,h,.18);
+   box(parent,structuralIron,x,baseY+h+.42,z,depth*.96,.42,w*.96);
+   if(variant%3===0)box(parent,finish,x+side*2,baseY+h+2.6,z,depth*.63,4.7,w*.68);
+   return;
+  }
+  if(industrial){
+   part(parent,warehouseRoof,roof,x,baseY+h+1.15,z,depth*.55,2.4,w*.54);
+   if(variant%4===0)box(parent,brick,x+side*2,baseY+h+3.45,z-w*.17,1.3,4.4,1.4);
+   return;
+  }
+  const top=part(parent,peg,roof,x,baseY+h+2.1,z,1,1,1);
+  // Mansard profile, oriented along the quay.
+  const mansard=new THREE.CylinderGeometry(1,1.43,1,4,1,false,Math.PI/4);
+  geometries.push(mansard);
+  top.geometry=mansard;
+  top.scale.set(depth*.55,4.25,w*.55);
+  for(const offset of [-.25,.25]){
+   const stemZ=z+offset*w;
+   box(parent,ashlar,x+side*2.35,baseY+h+4.4,stemZ,1.05,2.2,1.05);
+   box(parent,dark,x+side*2.35,baseY+h+5.55,stemZ,1.25,.19,1.24);
+  }
+  for(const delta of [-h*.29,h*.31])box(parent,capstone,x-side*(depth/2+.055),y+delta,z,.16,.13,w+.28);
+ }
+ function cityTree(parent,x,y,z,size,angle){
+  for(const facing of [angle,angle+Math.PI/2]){
+   const tree=part(parent,plane,vegetation,x,y+size*.50,z,size*.88,size,1);
+   tree.rotation.y=facing;
+  }
+ }
+ const brick=bridgeFinish('ashlar',{color:0x9e7561,roughness:.94});
+ const lawn=new THREE.MeshStandardMaterial({map:stone,color:0x737a56,roughness:.97});
+ const glazed=cityTextures[1].clone();
+ glazed.wrapT=THREE.RepeatWrapping;
+ glazed.repeat.y=3;
+ glazed.needsUpdate=true;
+ const officeFinishes=[cityTextures[0],glazed].map(map=>new THREE.MeshStandardMaterial({
+  map,roughness:.51,metalness:.13,emissive:0x9caab0,emissiveMap:map,emissiveIntensity:.28,
+ }));
+ const warehouseFinishes=cityTextures.slice(2,4).map(map=>new THREE.MeshStandardMaterial({
+  map,roughness:.88,emissive:0xaf9e87,emissiveMap:map,emissiveIntensity:.27,
+ }));
+ const office=officeFinishes[1];
+ const paleStone=bridgeFinish('ashlar',{color:0xc9bb9e,roughness:.92},{wetStone:true});
+ materials.push(brick,lawn,paleStone,...officeFinishes,...warehouseFinishes);
+
+ // Districts describe the left and right banks independently, in the direction of travel.
+ const districts=london?[
+  [0,'Westminster','park','park'],[570,'Victoria Embankment','park','office'],
+  [1080,'Temple e South Bank','park','office'],[2020,'City e Bankside','office','warehouse'],
+  [2820,'London Bridge e Southwark','office','office'],[3860,'Tower e Shad Thames','park','warehouse'],
+  [4310,'Wapping e Bermondsey','warehouse','park'],[5100,'Wapping e Rotherhithe','warehouse','warehouse'],
+  [6060,'Shadwell e Rotherhithe','park','warehouse'],[6720,'Limehouse e Surrey Docks','warehouse','park'],
+  [7500,'Isle of Dogs e Rotherhithe','office','park'],
+ ]:[
+  [0,'Île de la Cité e Quartiere Latino','civic','island'],
+  [station('Pont des Arts')-80,'Louvre e Institut de France','civic','civic'],
+  [station('Pont Royal')-140,'Orsay e Tuileries','civic','park'],
+  [station('Passerelle Léopold-Sédar-Senghor')+130,'Quai Anatole-France e Tuileries','park','park'],
+  [station('Pont de la Concorde')-100,'Concorde e Assemblée nationale','civic','park'],
+  [station('Pont Alexandre III')-80,'Invalides e Grand Palais','park','civic'],
+  [station('Pont des Invalides')+240,'Quai d’Orsay e Cours la Reine','civic','park'],
+  [station('Passerelle Debilly')-40,'Champ-de-Mars e Trocadéro','park','park'],
+  [station('Pont de Bir-Hakeim')-80,'Grenelle e Passy','office','civic'],
+  [station('Pont Rouelle')-100,'Beaugrenelle e Maison de la Radio','office','civic'],
+  [station('Pont Mirabeau')-100,'Javel e Auteuil','park','civic'],
+  [station('Pont du Garigliano')-280,'Garigliano','office','park'],
+ ];
+ function districtAt(distance){
+  for(let i=districts.length-1;i>0;i--)if(districts[i][0]<=distance)return districts[i];
+  return districts[0];
+ }
+ function random(index,side,slot){
+  let bits=Math.imul(index+1,15823)^Math.imul(side+3,46349)^Math.imul(slot+3,9137);
+  bits=Math.imul(bits^(bits>>>16),0x45d9f3b);
+  bits=Math.imul(bits^(bits>>>16),0x45d9f3b);
+  return ((bits^(bits>>>16))>>>0)/4294967296;
+ }
+ function embankment(index){
+  const segment=new THREE.Group(),quays=new THREE.Group();
+  const background=new THREE.Group(),houses=new THREE.Group();
+  const center=index*sectionLength;
+  const [,district,left,right]=districtAt(center);
+  segment.name=district;
+  segment.add(quays,background,houses);
+  for(const side of [-1,1]){
+   const x=side*quay,style=side>0?left:right;
+   tiledBlock(quays,masonry,x,1.16,0,4.4,4.76,sectionLength+.08);
+   tiledBlock(quays,pierStone,x-side*2.07,.05,0,.56,1.64,sectionLength+.08);
+   box(quays,capstone,x,3.60,0,4.7,.36,sectionLength+.08);
+   box(quays,paving,x+side*7.9,quayLevel-.18,0,14.4,.36,sectionLength+.08);
+   box(quays,style==='park'?lawn:paving,x+side*57,quayLevel-.29,0,103,.56,sectionLength+.08);
+   box(quays,iron,x-side*1.93,4.51,0,.10,.085,sectionLength+.08);
+   box(quays,iron,x-side*1.93,4.05,0,.07,.07,sectionLength+.08);
+   for(let z=-46;z<48;z+=2.6)box(quays,iron,x-side*1.93,4.14,z,.083,.87,.084);
+   for(const z of [-32,32])streetlamp(quays,x-side*.9,3.8,z);
+   for(let n=0;n<4;n++){
+    const r=random(index,side,n),detail=random(index,side,n+10);
+    const z=-36+n*24+3*(r-.5);
+    const building=style==='park'?n===1&&r>.78:style==='island'?n%3!==0:r>.13;
+    const footprint=(style==='warehouse'?24:16)+detail*6;
+    const height=style==='office'?16+26*r:style==='warehouse'?8+9*r:12+9*r;
+    const reserved=frontages.some(front=>front.side===side&&Math.abs(center+z-front.distance)<front.radius);
+    if(building&&!reserved)house(houses,side,x+side*(17+8*detail+(style==='island'?8:0)),z,footprint,height,Math.floor(r*97),style);
+    if(style==='park'||style==='island'||r>.49)cityTree(background,x+side*(5+6*detail),quayLevel-.05,z+3,6+5*detail,Math.PI*r);
+    if(style==='park'&&n%2===0)cityTree(background,x+side*(25+16*r),quayLevel-.05,z,8+r*5,Math.PI*detail);
+   }
+  }
+  return {segment,quays,background,houses};
+ }
+
+ // Navigation spans and profiles follow the construction of each crossing.
+ const profiles={
+  arch:[3,7,5.25,1.9,paleStone],masonry:[3,17,6.65,2.4,masonry],
+  neuf:[5,16,6.85,2.5,masonry],fiveStone:[5,16,7.15,3.3,masonry],
+  fiveIron:[5,20,6.75,2.7,paintedSteel],singleIron:[1,6.2,6.4,2.2,structuralIron],
+  concreteArch:[3,16,6.80,3.25,paleStone],alma:[2,19,7.3,.45,paleStone],
+  arts:[7,4.2,6.05,2.1,structuralIron],footiron:[3,3.5,6.05,1.8,structuralIron],
+  railArch:[3,6.2,6.9,2.45,structuralIron],metro:[3,13,6.6,2.35,structuralIron],
+  mirabeau:[3,16,6.6,1.9,paintedSteel],girder:[3,15,7.1,0,paleStone],
+  waterloo:[5,22,7.7,.6,paleStone],rail:[5,12,6.6,0,structuralIron],
+  millennium:[3,4,8.85,0,structuralIron],
+ };
+ function buildCrossing(crossing){
+  const bridge=new THREE.Group();
+  bridge.name=crossing.name;
+  const [count,depth,height,rise,finish]=profiles[crossing.type];
+  const width=(quay+6)*2;
+  const widths=crossing.type==='alma'?[width*.70,width*.30]:Array(count).fill(width/count);
+  let edge=-width/2;
+  for(const [i,span] of widths.entries()){
+   const x=edge+span/2;
+   edge+=span;
+   const bottom=offset=>height-.73-rise*(1-Math.sqrt(Math.max(0,1-(offset/(span*.5))**2)));
+   part(bridge,archSolid(span*.5,-depth*.5,depth*.5,bottom,()=>height),finish,x,0,0).castShadow=true;
+   if(rise>1&&(finish===masonry||finish===paleStone)){
+    for(const z of [-depth*.5-.025,depth*.5+.025])
+     voussoirs(bridge,x,span*.5-.05,Math.max(.09,rise),height-.73-rise,z);
+   }
+   if(i<widths.length-1)stonePier(bridge,edge,-1.7,height-.6,london?3.2:2.4,depth+2.6,1.25);
+  }
+  for(const z of [-depth*.49,depth*.49]){
+   box(bridge,coping,0,height+.05,z,(quay+6)*2,.20,.36);
+   box(bridge,finish,0,height+.86,z,(quay+6)*2,.10,.15);
+   for(let x=-quay;x<quay;x+=1.46)box(bridge,finish,x,height+.45,z,.075,.76,.14);
+   if(depth>10&&crossing.type!=='rail')
+    for(let x=-quay+8;x<quay;x+=15)streetlamp(bridge,x,height+.08,z);
+  }
+  if(crossing.type==='millennium'){
+   for(const z of [-depth*.8,depth*.8]){
+    const center=height-.72;
+    for(let n=-12;n<12;n++){
+     const x=n*quay/12,next=(n+1)*quay/12;
+     const cable=u=>center+1.6*(1-Math.cos(u*Math.PI/(quay*.67)));
+     rail(bridge,structuralIron,x,cable(x),z,next,cable(next),z,.12);
+     if(n%2===0)rail(bridge,structuralIron,x,cable(x),z,x,height-.38,Math.sign(z)*depth*.42,.105);
+    }
+   }
+  }
+  if(crossing.type==='metro'){
+   box(bridge,structuralIron,0,height+5.3,0,(quay+6)*2,.66,6);
+   for(let x=-quay;x<=quay;x+=4.2)for(const z of [-2.7,2.7]){
+    box(bridge,structuralIron,x,height+2.7,z,.24,5.09,.24);
+    rail(bridge,structuralIron,x,height+3.75,z,x+1.1,height+5,z,.12);
+   }
+  }
+  channel.add(bridge);
+  merge(bridge);
+  return [bridge,depth/2+.5];
+ }
+
+ const frontages=[];
+ const warehouseRoof=new THREE.CylinderGeometry(1,1.16,1,4,1,false,Math.PI/4);
+ geometries.push(warehouseRoof);
+ function frontage(name,distance,side,style,scale=1){
+  const structure=new THREE.Group();
+  structure.name=name;
+  const base=quayLevel;
+  if(style==='photo'||style==='wharf'||style==='containers'){
+   const map=style==='wharf'?cityTextures[4]:style==='containers'?cityTextures[0]:shoreTextures[side>0?0:1];
+   const width=(style==='wharf'?36:style==='containers'?48:side>0?107:74)*scale;
+   const height=width*map.image.height/map.image.width;
+   const photo=new THREE.MeshBasicMaterial({map,alphaTest:.60,alphaToCoverage:true,toneMapped:false,side:THREE.DoubleSide});
+   materials.push(photo);
+   box(structure,paleStone,0,base+1,0,12,2,width);
+   const face=part(structure,plane,photo,-side*6.01,base+2+height*.5,0,width,height,1);
+   face.rotation.y=side>0?-Math.PI/2:Math.PI/2;
+  }else if(style==='wheel'){
+   const radius=40;
+   for(let n=0;n<36;n++){
+    const a=2*Math.PI*n/36,b=2*Math.PI*(n+1)/36;
+    const z=radius*Math.cos(a),y=base+radius+7+radius*Math.sin(a);
+    rail(structure,coping,0,y,z,0,base+radius+7+radius*Math.sin(b),radius*Math.cos(b),.34);
+    rail(structure,structuralIron,0,base+radius+7,0,0,y,z,.081);
+    part(structure,ball,office,0,y,z,1.1,.78,1.46);
+   }
+   for(const z of [-9,9])rail(structure,coping,8,base,z,0,base+radius+7,0,1.04);
+  }else if(style==='spire'){
+   box(structure,office,0,base+2.5,0,14,5,14);
+   const pyramid=new THREE.CylinderGeometry(.025,1,1,4,1,false,Math.PI/4);
+   geometries.push(pyramid);
+   part(structure,pyramid,office,0,base+40,0,12,71,12);
+   for(let y=8;y<67;y+=3){
+    const size=20*(1-y/76);
+    box(structure,structuralIron,0,base+y,0,size,.105,size);
+   }
+  }else if(style==='radio'){
+   part(structure,peg,paleStone,0,base+6,0,24,12,24);
+   part(structure,peg,coping,0,base+12.1,0,24.3,.51,24.3);
+   for(let n=0;n<36;n++){
+    const angle=n*Math.PI/18;
+    const window=box(structure,office,Math.sin(angle)*24,base+7.5,Math.cos(angle)*24,3.8,6,.16);
+    window.rotation.y=angle;
+   }
+   box(structure,office,0,base+20,0,10,26,14);
+  }else if(style==='cathedral'||style==='dome'){
+   box(structure,paleStone,0,base+7.5,0,24,15,38);
+   box(structure,coping,0,base+15,0,25,.75,39);
+   if(style==='cathedral'){
+    const nave=part(structure,peg,roof,0,base+17.6,4,1,1,1);
+    const g=new THREE.CylinderGeometry(1,1,1,3,1,false,Math.PI/2);
+    geometries.push(g);nave.geometry=g;nave.rotation.x=Math.PI/2;nave.scale.set(12,31,5);
+    for(const z of [-15,-5]){
+     tiledBlock(structure,paleStone,-side*6,base+10,z,9,20,7.6);
+     box(structure,coping,-side*6,base+20,z,9.3,.52,8);
+     box(structure,roof,-side*10.56,base+16.4,z,.15,3.4,1.9);
+    }
+   }else{
+    part(structure,peg,paleStone,0,base+18,0,8.4,7,8.4);
+    part(structure,ball,name.includes('Invalides')?gilding:roof,0,base+21,0,8.6,10,8.6);
+    part(structure,peg,coping,0,base+32,0,.76,4,.76);
+   }
+  }else{
+   const width=(style==='museum'?51:34)*scale;
+   const height=style==='museum'?13:19;
+   tiledBlock(structure,style==='warehouse'?brick:paleStone,0,base+height*.5,0,19,height,width);
+   box(structure,coping,0,base+height,0,19.5,.65,width+.5);
+   for(let z=-width*.44;z<width*.44;z+=3.1)
+    for(let y=base+3;y<base+height-1;y+=3.5){
+     box(structure,roof,-side*9.52,y,z,.10,1.85,1.2);
+     box(structure,coping,-side*9.57,y-.93,z,.20,.12,1.36);
+    }
+   if(style==='museum'){
+    const barrel=part(structure,ball,roof,0,base+height,0,9.1,5.5,width*.47);
+    barrel.scale.z=width*.43;
+    for(const z of [-width*.35,width*.35]){
+     const clock=part(structure,peg,coping,-side*9.63,base+height-2,z,1.3,.18,1.3);
+     clock.rotation.z=Math.PI/2;
+    }
+   }else for(const z of [-width*.42,width*.42]){
+    tiledBlock(structure,paleStone,-side*6,base+height*.58,z,8,height*1.16,5.6);
+    for(const offset of [-1.8,0,1.8])box(structure,coping,-side*6,base+height*1.17,z+offset,8.2,.7,.84);
+   }
+  }
+  merge(structure);
+  register(structure,distance,side*(quay+(style==='wheel'?21:19)));
+  frontages.push({side,distance,radius:style==='photo'?65:32});
+ }
+ if(london){
+  frontage('Palace of Westminster',station('Westminster Bridge')-78,1,'photo');
+  frontage('County Hall',station('Westminster Bridge')+53,-1,'photo');
+  frontage('London Eye',station('Westminster Bridge')+232,-1,'wheel');
+  frontage('St Paul’s Cathedral',station('Millennium Bridge')+65,1,'dome');
+  frontage('Tate Modern',station('Millennium Bridge')-51,-1,'warehouse');
+  frontage('The Shard',station('London Bridge')+75,-1,'spire');
+  frontage('Tower of London',station('Tower Bridge')-124,1,'fort');
+  frontage('Sea Containers House',station('Blackfriars Bridge')-98,-1,'containers');
+  frontage('New Crane Wharf',station('Tower Bridge')+1610,1,'wharf');
+ }else{
+  frontage('Notre-Dame',station('Pont au Double')-17,-1,'cathedral');
+  frontage('Louvre',station('Pont du Carrousel')-33,-1,'fort',1.45);
+  frontage('Musée d’Orsay',station('Passerelle Léopold-Sédar-Senghor')+38,1,'museum');
+  frontage('Dôme des Invalides',station('Pont des Invalides')+102,1,'dome');
+  frontage('Grand Palais',station('Pont Alexandre III')+76,-1,'museum');
+  frontage('Palais de Chaillot',station('Pont d’Iéna')-40,-1,'fort',1.5);
+  frontage('Maison de la Radio',station('Pont de Grenelle')-190,-1,'radio');
+ }
+ // Submit the stone, foliage, and railing in batches instead of hundreds of separate draw calls.
+ function merge(parent){
+  const buckets=new Map();
+  parent.updateWorldMatrix(true,true);
+  const base=parent.matrixWorld.clone().invert();
+  for(const original of [...parent.children]){
+   if(!original.isMesh)continue;
+   const key=original.material.uuid+Number(original.castShadow);
+   if(!buckets.has(key))buckets.set(key,[]);
+   buckets.get(key).push(original);
+  }
+  const matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),v=new THREE.Vector3(),normal=new THREE.Vector3();
+  for(const meshes of buckets.values()){
+   const vertices=[],normals=[],uvs=[];
+   for(const mesh of meshes){
+    const geometry=mesh.geometry;
+    const source=geometry.attributes;
+    matrix.multiplyMatrices(base,mesh.matrixWorld);
+    normalMatrix.getNormalMatrix(matrix);
+    const metreUV=geometry===cube?mesh.material.userData.metreUV:null;
+    for(let i=0;i<(geometry.index?.count??source.position.count);i++){
+     const n=geometry.index?geometry.index.getX(i):i;
+     v.fromBufferAttribute(source.position,n).applyMatrix4(matrix).toArray(vertices,vertices.length);
+     normal.fromBufferAttribute(source.normal,n).applyNormalMatrix(normalMatrix).toArray(normals,normals.length);
+     if(metreUV){
+      const nx=Math.abs(normal.x),ny=Math.abs(normal.y),nz=Math.abs(normal.z);
+      const vertical=ny>=nx&&ny>=nz;
+      const along=nx>nz&&!vertical?v.z:v.x;
+      uvs.push(along/metreUV[0],(vertical?v.z:v.y)/metreUV[1]);
+     }else{
+      uvs.push(source.uv.getX(n),source.uv.getY(n));
+     }
+    }
+    parent.remove(mesh);
+   }
+   const geometry=new THREE.BufferGeometry();
+   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+   geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+   geometries.push(geometry);
+   const batch=new THREE.Mesh(geometry,meshes[0].material);
+   batch.castShadow=meshes[0].castShadow;
+   parent.add(batch);
+  }
+ }
+ const originals={
+  deck:[deck,bridgeDepth*.5*deck.scale.z],
+  additional:[additional,london?6.2:3.6],
+  downstream:[downstream,6.8],
+ };
+ for(const [bridge] of Object.values(originals)){
+  if(london)bridge.scale.x*=(quay+6)/52;
+  merge(bridge);
+ }
+ const crossings=itinerary.crossings.map(crossing=>{
+  const [object,halfDepth]=crossing.model?originals[crossing.model]:buildCrossing(crossing);
+  return {...crossing,object,halfDepth};
+ });
+ const tiles=new Map();
+ function createTile(index){
+  const first=geometries.length;
+  const tile=embankment(index),center=index*sectionLength;
+  merge(tile.quays);merge(tile.background);merge(tile.houses);
+  // Bend the continuous quay to the sampled centreline. Buildings keep straight walls.
+  const frame=itinerary.sample(center),samples=new Map();
+  for(const mesh of tile.quays.children){
+   const {position,normal}=mesh.geometry.attributes;
+   for(let i=0;i<position.count;i++){
+    const along=position.getZ(i);
+    if(!samples.has(along))samples.set(along,positionAlong(itinerary,frame,center+along));
+    const {x,z,yaw}=samples.get(along);
+    const cos=Math.cos(yaw),sin=Math.sin(yaw),side=position.getX(i);
+    position.setXYZ(i,x+side*cos,position.getY(i),z-side*sin);
+    const nx=normal.getX(i),nz=normal.getZ(i);
+    normal.setXYZ(i,nx*cos+nz*sin,normal.getY(i),-nx*sin+nz*cos);
+   }
+   mesh.geometry.computeBoundingSphere();
+  }
+  group.add(tile.segment);
+  return {segment:tile.segment,owned:geometries.splice(first)};
+ }
+ function releaseTile(tile){
+  tile.segment.removeFromParent();
+  for(const geometry of tile.owned)geometry.dispose();
+ }
+ let frame=itinerary.sample(0);
+ function pointAt(station,lateral=0){return positionAlong(itinerary,frame,station,lateral);}
+ function trafficLane(station){
+  const crossing=crossings.find(bridge=>Math.abs(bridge.distance-station)<45);
+  if(!crossing)return 20;
+  const distance=Math.abs(crossing.distance-station);
+  const local=crossing.model==='deck'?(london?14.85*(quay+6)/52:10)
+   :crossing.model==='downstream'?(london?11*(quay+6)/52:16)
+   :crossing.model==='additional'?(london?8*(quay+6)/52:7.3)
+   :crossing.type==='arts'?4.2:crossing.type==='footiron'?5.8:7.6;
+  return THREE.MathUtils.lerp(local,20,THREE.MathUtils.smoothstep(distance,crossing.halfDepth+8,45));
+ }
+ function place(object,distance,lateral=0,turn=0){
+  const point=pointAt(distance,lateral);
+  object.position.x=point.x;
+  object.position.z=point.z;
+  object.rotation.y=point.yaw+turn;
+ }
+ function update(distance){
+  frame=itinerary.sample(distance);
+  const first=Math.floor((distance-192)/sectionLength);
+  const last=Math.ceil((distance+780)/sectionLength);
+  for(const [index,tile] of tiles){
+   if(index<first||index>last){releaseTile(tile);tiles.delete(index);}
+  }
+  for(let index=first;index<=last;index++){
+   if(!tiles.has(index))tiles.set(index,createTile(index));
+   place(tiles.get(index).segment,index*sectionLength);
+  }
+  let axial=Infinity,halfDepth=0,nearest=Infinity;
+  for(const bridge of crossings){
+   const relative=bridge.distance-distance;
+   bridge.object.visible=relative>-165&&relative<950;
+   if(bridge.object.visible)place(bridge.object,bridge.distance);
+   if(Math.abs(relative)<nearest){
+    nearest=Math.abs(relative);axial=bridge.object.position.z;halfDepth=bridge.halfDepth;
+   }
+  }
+  for(const {object,distance:station,lateral,turn} of landmarks){
+   object.visible=station-distance>-180&&station-distance<1380;
+   if(object.visible){
+    place(object,station,lateral,turn??0);
+    if(turn===null)object.rotation.y=Math.atan2(-object.position.x,-object.position.z);
+   }
+  }
+  return {axial:nearest>150?Infinity:axial,halfDepth};
+ }
+ update(0);
+ return {group,sky,bridgeCenter,bridgeDepth,update,pointAt,trafficLane,length:itinerary.length,dispose(){
+  group.removeFromParent();
+  for(const tile of tiles.values())releaseTile(tile);
+  tiles.clear();
+  [stone,sky,foliage,...facadeTextures,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),landmark,...facades,...shoreTextures,...cityTextures,glazed].forEach(t=>t.dispose());
+  materials.forEach(m=>m.dispose());
+  geometries.forEach(g=>g.dispose());
+ }};
+}

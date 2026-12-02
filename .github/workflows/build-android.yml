@@ -1,4 +1,4 @@
-name: Compila Vogata 2.4.1 Android con firma permanente
+name: Compila Vogata 2.5.0 Android con firma permanente
 on:
   workflow_dispatch:
   push:
@@ -19,6 +19,9 @@ on:
       - 'ci/river-life.js'
       - 'ci/river-life/**'
       - 'ci/river-navigation3d.js'
+      - 'ci/river-navigation-long.js'
+      - 'ci/river-life-long.js'
+      - 'ci/river-itinerary*'
       - 'ci/paris-3d/**'
 permissions:
   contents: read
@@ -58,13 +61,14 @@ jobs:
           python3 ci/patch_v235_bridges.py
           python3 ci/patch_v238_lighting.py
           python3 ci/patch_v240_river_life.py
+          python3 ci/patch_v250_long_river.py
       - name: Sincronizza motore 3D nell'app Android e aggiorna versione
         run: |
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/
           cmp source/dist/app/lake-model.js source/android/phone/src/main/assets/lake-model.js
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
-          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 241; versionName = "2.4.1"/' source/android/phone/build.gradle.kts
-          grep 'versionCode = 241' source/android/phone/build.gradle.kts
+          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 250; versionName = "2.5.0"/' source/android/phone/build.gradle.kts
+          grep 'versionCode = 250' source/android/phone/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
           for module in ('phone',):
@@ -128,7 +132,7 @@ jobs:
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.4.1-Android
+          name: Vogata-2.5.0-Android
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
           if-no-files-found: error

@@ -1,0 +1,96 @@
+--- a/dist/app/scene3d.js
++++ b/dist/app/scene3d.js
+@@ -96,12 +96,14 @@
+   console.warn('Fauna e traffico fluviale:',error);
+   return null;
+  }):null;
++ const endNotice=vr?null:document.getElementById('riverEnd');
+  let location='lake',activeRoute=null,routeStart=0,routeSession=null;
+  function setLocation(value) {
+   const next=riverRoutes.get(value)??null;
+   if(next===activeRoute)return location;
+   if(activeRoute)activeRoute.group.visible=false;
+   activeRoute=next;
++  if(endNotice)endNotice.hidden=true;
+   location=next?value:'lake';
+   riverLife?.setLocation(location);
+   const urban=Boolean(next);
+@@ -121,7 +123,7 @@
+   updateCameraFov();
+   environment.group.visible=details.group.visible=panorama.visible=!urban;
+   scene.fog.color.setHex(urban?(london?0xa9b0b1:0xb6b0a7):0xa9c9d0);
+-  scene.fog.density=urban ? (london?.0028:.00235) : .00014;
++  scene.fog.density=urban ? (london?.00185:.00175) : .00014;
+   scene.background.setHex(urban?0xb7c2c6:0xb9d2e1);
+   scene.environmentIntensity=urban?.47:.42;
+   hemi.color.setHex(urban?(london?0xcbd4dc:0xe1dfd7):0xd5e1e6);
+@@ -156,9 +158,15 @@
+     routeStart=journey.distance-distanceDelta;
+     routeSession=state.sessionId;
+    }
+-   const position=activeRoute.update(journey.distance-routeStart,camera.aspect,clock);
++   const distance=journey.distance-routeStart;
++   const station=Math.min(distance,activeRoute.length);
++   if(endNotice){
++    const hidden=distance<activeRoute.length;
++    if(endNotice.hidden!==hidden)endNotice.hidden=hidden;
++   }
++   const position=activeRoute.update(station);
+    uniforms.bridgeShade.value.set(position.axial,position.halfDepth);
+-   riverLife?.update(elapsed,journey.distance-routeStart,camera,trafficWakes);
++   riverLife?.update(elapsed,station,camera,trafficWakes,activeRoute);
+   }
+   else{riverLife?.update(0,0,camera,trafficWakes);environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
+   const active=state.running&&state.cadence>0;if(active){phase+=elapsed*state.cadence/60;if(state.strokeAt&&state.strokeAt!==lastStroke){phase=0;lastStroke=state.strokeAt}}
+--- a/dist/app/water-shader.js
++++ b/dist/app/water-shader.js
+@@ -20,8 +20,11 @@
+    vec4 wake=trafficWakes[j];
+    if(wake.w<.01)continue;
+    vec2 offset=worldPosition.xz-wake.xy;
+-   float aft=max(0.,-offset.y*wake.z);
+-   float side=abs(offset.x);
++   vec2 forward=vec2(sin(wake.z),cos(wake.z));
++   vec2 across=vec2(forward.y,-forward.x);
++   float aft=max(0.,-dot(offset,forward));
++   float transverse=dot(offset,across);
++   float side=abs(transverse);
+    float small=step(wake.w,.5);
+    float span=mix(31.,3.2,small);
+    float strength=mix(.75,.16,small);
+@@ -30,7 +33,7 @@
+    float width=mix(.24,.065,small)+aft*.051;
+    float crest=exp(-abs(arm)/width)*envelope;
+    float waves=sin(aft*3.6+side*2.-time*2.7);
+-   slope+=vec2(sign(offset.x)*.052,wake.z*.036)*crest*waves*strength;
++   slope+=(across*sign(transverse)*.052+forward*.036)*crest*waves*strength;
+    float center=exp(-side/mix(.45,.095,small))*envelope;
+    boatFoam+=strength*(crest*.28+center*.44)*(.35+.65*lakeNoise(p*6.+time*.5));
+   }
+--- a/dist/app/index.html
++++ b/dist/app/index.html
+@@ -5,6 +5,7 @@
+ <header><a class="brand" href="../index.html" aria-label="Pagina di download"><svg viewBox="0 0 40 40"><path d="M4 25q8-8 16 0t16 0M4 32q8-8 16 0t16 0M10 8l20 15M30 8L10 23"/></svg><span>Vogata<span class="brand-sub">SUL LAGO</span></span></a><div class="top-right"><button id="spotify" class="spotify-btn" aria-label="Apri Spotify per scegliere la musica"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1DB954"/><path d="M5 9c4-1.4 9-1 13 1M6 12c3-1 7-0.7 11 1M7 15c2.5-.7 5-.4 8 .7" fill="none" stroke="#092b20" stroke-width="1.7" stroke-linecap="round"/></svg><span>Spotify</span></button><button id="toggleHud" class="text-btn" aria-pressed="false">Vista scenario</button><span id="modeBadge">ESPLORA</span><button id="connections" class="icon-btn" aria-label="Apri connessioni">☷</button></div></header>
+ <div class="location"><span id="locationName">LAGO ALPINO</span><h1>Segui il tuo ritmo.</h1><p id="hint">Collega il vogatore o attiva la fotocamera per iniziare.</p></div>
+ <div id="liveState" role="status"></div>
++<p id="riverEnd" class="river-end" role="status" hidden>Fine del percorso fluviale</p>
+ <button id="scenarioWorkout" class="scenario-workout" aria-haspopup="dialog" aria-controls="workoutPanel">Allenamento</button>
+ <section class="cockpit" aria-label="Cruscotto allenamento">
+  <div class="hud-left"><button id="workoutLaunch" class="workout-launch" aria-haspopup="dialog" aria-controls="workoutPanel">Allenamento · Libero</button><div class="hud-time">Tempo <strong id="timer">00:00</strong><span id="totalTime"></span></div><div id="sessionState">PRONTO A PARTIRE</div></div>
+@@ -28,6 +29,6 @@
+ <dialog id="historyPanel"><div class="dialog-head"><h2>I tuoi allenamenti</h2><button class="close" aria-label="Chiudi">×</button></div><div id="historyItems"></div></dialog>
+ <dialog id="privacyPanel"><div class="dialog-head"><h2>I tuoi dati</h2><button class="close" aria-label="Chiudi">×</button></div><p>Testa e spalle vengono analizzate localmente dalla fotocamera. Nessuna immagine viene salvata o inviata. La fotocamera si arresta uscendo dall’app.</p><p>PULSOID mostra nel cruscotto i battiti trasmessi online dal tuo account tramite un widget; il link è salvato localmente e non viene esportato nello storico. Vogata legge inoltre i battiti condivisi da Samsung Health tramite Health Connect, con il tuo consenso, mentre l’app è visibile. Mostra il tempo trascorso dalla misurazione; dati vecchi di 60 secondi non sono mostrati come battiti attuali. Sensori BLE e modulo Wear OS sono alternative.</p><p>Le sessioni sono conservate nella memoria privata del telefono. In questa versione gli allenamenti Vogata rimangono locali e non vengono riscritti in Health Connect, per evitare duplicazioni con la sessione Samsung Health. Puoi revocare i permessi ed eliminare i dati da Health Connect nelle impostazioni Android. Disinstallando l’app elimini l’archivio locale; i dati già salvati in Health Connect vanno eliminati lì.</p><p>La stima da fotocamera e la velocità virtuale non sono misure del vogatore. La demo non viene esportata in Health Connect. Non è un dispositivo medico.</p></dialog>
+ <dialog id="musicPanel"><div class="dialog-head"><div><span class="eyebrow">LA MUSICA DELLA TUA VOGATA</span><h2>Spotify</h2></div><button class="close" aria-label="Chiudi">×</button></div><p>Scegli la musica su Spotify, avviala e torna qui: l’audio può continuare mentre voghi.</p><button id="openSpotify" class="primary spotify-open">Apri Spotify</button><p class="status">Se apri Spotify durante una sessione, la vogata passa in pausa. Al ritorno riattiva la fotocamera o il vogatore e premi Riprendi.</p></dialog>
+-<dialog id="workoutPanel"><div class="dialog-head"><div><span class="eyebrow">SCEGLI LA TUA VOGATA</span><h2>Allenamento</h2></div><button class="close" aria-label="Chiudi">×</button></div><label class="camera-label" for="programSelect">Modalità</label><select id="programSelect"></select><p id="programDescription" class="status"></p><div id="programStages"></div><p class="status">I programmi guidano durata e cadenza. Non regolano la resistenza del vogatore e non impostano zone cardiache o consumo calorico.</p><label class="camera-label" for="soundVolume">Volume ambiente e remi</label><input id="soundVolume" type="range" min="0" max="100" value="55"><p id="soundState" class="status">Registrazioni reali · ambiente naturale e pale sincronizzate. Avvio con Attiva suoni o al primo allenamento.</p><button class="secondary full" type="button" onclick="document.getElementById('audioCredits').showModal()">Crediti audio</button><label class="camera-label" for="rowingLocation">Scenario</label><select id="rowingLocation"><option value="lake">Lago alpino</option><option value="thames">Tamigi · Londra</option><option value="seine">Senna · Parigi</option></select><label class="camera-label" for="graphicsQuality">Grafica</label><select id="graphicsQuality"><option value="3d">Grafica dettagliata 3D</option><option value="compatible">Compatibile · consumo ridotto</option></select><p id="graphicsState" class="status">Caricamento 3D · la grafica compatibile resta disponibile.</p><button id="questLink" class="secondary full">Versione immersiva Meta Quest</button><p class="status">Quest usa un prototipo WebXR separato. Richiede il Browser del visore e non importa automaticamente Watch o Health Connect.</p></dialog>
++<dialog id="workoutPanel"><div class="dialog-head"><div><span class="eyebrow">SCEGLI LA TUA VOGATA</span><h2>Allenamento</h2></div><button class="close" aria-label="Chiudi">×</button></div><label class="camera-label" for="programSelect">Modalità</label><select id="programSelect"></select><p id="programDescription" class="status"></p><div id="programStages"></div><p class="status">I programmi guidano durata e cadenza. Non regolano la resistenza del vogatore e non impostano zone cardiache o consumo calorico.</p><label class="camera-label" for="soundVolume">Volume ambiente e remi</label><input id="soundVolume" type="range" min="0" max="100" value="55"><p id="soundState" class="status">Registrazioni reali · ambiente naturale e pale sincronizzate. Avvio con Attiva suoni o al primo allenamento.</p><button class="secondary full" type="button" onclick="document.getElementById('audioCredits').showModal()">Crediti audio</button><label class="camera-label" for="rowingLocation">Scenario</label><select id="rowingLocation"><option value="lake">Lago alpino</option><option value="thames">Tamigi · Londra · 8,0 km</option><option value="seine">Senna · Parigi · 8,4 km</option></select><label class="camera-label" for="graphicsQuality">Grafica</label><select id="graphicsQuality"><option value="3d">Grafica dettagliata 3D</option><option value="compatible">Compatibile · consumo ridotto</option></select><p id="graphicsState" class="status">Caricamento 3D · la grafica compatibile resta disponibile.</p><button id="questLink" class="secondary full">Versione immersiva Meta Quest</button><p class="status">Quest usa un prototipo WebXR separato. Richiede il Browser del visore e non importa automaticamente Watch o Health Connect.</p></dialog>
+ <dialog id="audioCredits"><div class="dialog-head"><h2>Crediti audio</h2><button class="close" aria-label="Chiudi" onclick="this.closest('dialog').close()">×</button></div><p>Registrazioni reali, estratte e adattate alla scena.</p><p>Ambiente: ForeverFlying · Marlu Lake · CC BY 4.0.</p><p>Remi: Pittigrilli · Oberschleißheim · CC BY-SA 4.0. Campioni derivati distribuiti con la stessa licenza.</p><p>Uccelli di fondo: Akum20 · CC0 1.0.</p><p><a href="audio-credits.html">Fonti, licenze e modifiche</a></p><p><a href="media/paris-3d/crediti.html">Crediti visivi dei percorsi fluviali</a></p></dialog>
+ <script src="signals.js"></script><script src="training.js"></script><script src="rowing.js"></script><script src="navigation.js"></script><script src="boat.js"></script><script src="audio-events.js"></script><script src="sound.js"></script><script src="lake.js"></script><script type="module" src="scene3d.js"></script><script src="app.js"></script><script src="pulsoid.js"></script></body></html>
+--- a/dist/app/style.css
++++ b/dist/app/style.css
+@@ -92,3 +92,6 @@
+ @media (orientation: landscape) and (max-height: 550px) {
+  .scenario-workout { top: max(47px, calc(env(safe-area-inset-top) + 43px)); }
+ }
++
++.river-end{position:fixed;z-index:7;top:max(66px,calc(env(safe-area-inset-top) + 60px));left:50%;transform:translateX(-50%);margin:0;padding:7px 13px;border-radius:20px;background:#10292dcc;color:#fff;font-size:.82rem;white-space:nowrap;pointer-events:none}
++.river-end[hidden]{display:none}
