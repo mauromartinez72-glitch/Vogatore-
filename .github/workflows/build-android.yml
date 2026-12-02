@@ -18,11 +18,24 @@ on:
       - 'ci/paris-3d/**'
 permissions:
   contents: read
+  statuses: write
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Collega lo stato del commit alla compilazione Android
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: context.sha,
+              state: 'pending',
+              context: 'Vogata Android',
+              target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`,
+              description: 'Compilazione e firma APK in corso'
+            })
       - uses: actions/checkout@v4
       - name: Estrai sorgenti originali
         run: |
@@ -113,3 +126,18 @@ jobs:
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
           if-no-files-found: error
+      - name: Aggiorna lo stato della compilazione
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              ...context.repo,
+              sha: context.sha,
+              state: process.env.JOB_STATUS === 'success' ? 'success' : 'failure',
+              context: 'Vogata Android',
+              target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`,
+              description: process.env.JOB_STATUS === 'success' ? 'APK firmati e verificati' : 'Compilazione non riuscita'
+            })

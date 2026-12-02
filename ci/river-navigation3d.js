@@ -45,11 +45,11 @@ export async function makeBridgeRoute(location) {
  const dark=new THREE.MeshStandardMaterial({color:0x242e34,roughness:.77,metalness:.18});
  const iron=new THREE.MeshStandardMaterial({color:0x40525b,roughness:.67,metalness:.32,envMapIntensity:.55});
  const gilding=new THREE.MeshStandardMaterial({color:0xa98239,roughness:.42,metalness:.37,envMapIntensity:.84});
- const ashlar=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.105,color:0xf0dfc8,roughness:.91});
- const cutwater=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.13,color:0xa69b85,roughness:.95});
- const capstone=new THREE.MeshStandardMaterial({color:0xb1a48f,roughness:.83});
- const archStone=ashlar.clone();archStone.color.setHex(0xf8e8d1);
- const paintedSteel=new THREE.MeshStandardMaterial({color:0x929e9d,metalness:.27,roughness:.71,envMapIntensity:.35});
+ const ashlar=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.105,color:0xfff0d7,emissive:0xddc9a9,emissiveMap:stone,emissiveIntensity:.70,roughness:.91});
+ const cutwater=new THREE.MeshStandardMaterial({map:stone,bumpMap:stone,bumpScale:.13,color:0xc2b59b,emissive:0xc4b698,emissiveMap:stone,emissiveIntensity:.44,roughness:.95});
+ const capstone=new THREE.MeshStandardMaterial({color:0xc5b6a0,emissive:0xb09e82,emissiveIntensity:.12,roughness:.83});
+ const archStone=ashlar.clone();archStone.color.setHex(0xfff5df);archStone.side=THREE.DoubleSide;
+ const paintedSteel=new THREE.MeshStandardMaterial({color:0xb5c4c0,emissive:0x8e9f9e,emissiveIntensity:.09,metalness:.25,roughness:.67,envMapIntensity:.42});
  const deckstone=new THREE.MeshStandardMaterial({map:concrete,color:0x9b8e79,roughness:.95,emissive:0xa9a092,emissiveMap:concrete,emissiveIntensity:.52});
  const paving=new THREE.MeshStandardMaterial({color:0x76736c,roughness:.92});
  const roof=new THREE.MeshStandardMaterial({color:0x42464c,roughness:.84});
@@ -149,7 +149,6 @@ export async function makeBridgeRoute(location) {
   geometries.push(geo);
   return part(parent,geo,archStone,0,0,0);
  }
- archStone.side=THREE.DoubleSide;
 
  if(!london){
   for(const x of [-49,49])tiledBlock(deck,ashlar,x,2.38,0,6.1,7.96,bridgeDepth+.76);
@@ -210,7 +209,7 @@ export async function makeBridgeRoute(location) {
   }
  }
  if(london){
-  const green=new THREE.MeshStandardMaterial({color:0x526d54,metalness:.25,roughness:.74,envMapIntensity:.35});
+  const green=new THREE.MeshStandardMaterial({color:0x66866d,emissive:0x456951,emissiveIntensity:.105,metalness:.25,roughness:.71,envMapIntensity:.41});
   materials.push(green);
   const halfSpan=bridgeWidth/14;
   for(let n=-3;n<=3;n++){
@@ -328,7 +327,7 @@ export async function makeBridgeRoute(location) {
   const blue=new THREE.MeshStandardMaterial({color:0x48778d,roughness:.64,metalness:.30});
   const towerMaps=await loader.loadAsync(new URL('media/thames/tower-bridge.webp',import.meta.url));
   towerMaps.colorSpace=THREE.SRGBColorSpace;
-  const towerFace=new THREE.MeshStandardMaterial({map:towerMaps,roughness:.88});
+  const towerFace=new THREE.MeshStandardMaterial({map:towerMaps,emissiveMap:towerMaps,emissive:0xa8a395,emissiveIntensity:.42,roughness:.88});
   materials.push(blue,towerFace);shoreTextures.push(towerMaps);
   const towerRoof=new THREE.ConeGeometry(1,1,4,1,false,Math.PI/4);
   geometries.push(towerRoof);
