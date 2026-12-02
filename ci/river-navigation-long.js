@@ -23,7 +23,7 @@ export async function makeBridgeRoute(location) {
   loadTexture(london?'media/paris-3d/elizabeth-tower.webp':'media/paris-3d/tour-eiffel.webp',true),
   Promise.all((london?['westminster-span-0','westminster-span-1','westminster-span-2']:['alexandre-relief'])
    .map(name=>loadTexture(`media/paris-3d/${name}.webp`,true))),
-  Promise.all(['south-bank','city-glass','warehouse-arches','warehouse-balconies','new-crane-wharf']
+  Promise.all(['south-bank','city-glass','warehouse-arches','warehouse-balconies','new-crane-wharf','rotherhithe-facade','rotherhithe-windows']
    .map(name=>loadTexture(`media/river-itinerary/${name}.webp`,true))),
  ]);
  async function loadTexture(path,color, repeat=false){
@@ -519,8 +519,9 @@ export async function makeBridgeRoute(location) {
  function house(parent,side,x,z,w,h,variant,style){
   const baseY=quayLevel+.24;
   const depth=(style==='office'?19:12)+(variant%3)*1.3;
-  const industrial=style==='warehouse',modern=style==='office';
-  const finish=industrial?warehouseFinishes[variant%2]:modern?officeFinishes[variant%2]:houseFinishes[variant%houseFinishes.length];
+  const brickWharf=style==='dock';
+  const industrial=style==='warehouse'||brickWharf,modern=style==='office';
+  const finish=brickWharf?dockFinish:industrial?warehouseFinishes[variant%2]:modern?officeFinishes[variant%2]:houseFinishes[variant%houseFinishes.length];
   const y=baseY+h/2;
   tiledBlock(parent,cutwater,x,quayLevel+.09,z,depth+.34,.54,w+.24);
   box(parent,finish,x,y,z,depth,h,w);
@@ -532,7 +533,8 @@ export async function makeBridgeRoute(location) {
    return;
   }
   if(industrial){
-   part(parent,warehouseRoof,roof,x,baseY+h+1.15,z,depth*.55,2.4,w*.54);
+   if(brickWharf)box(parent,roof,x,baseY+h+.33,z,depth*.96,.49,w*.96);
+   else part(parent,warehouseRoof,roof,x,baseY+h+1.15,z,depth*.55,2.4,w*.54);
    if(variant%4===0)box(parent,brick,x+side*2,baseY+h+3.45,z-w*.17,1.3,4.4,1.4);
    return;
   }
@@ -567,17 +569,18 @@ export async function makeBridgeRoute(location) {
  const warehouseFinishes=cityTextures.slice(2,4).map(map=>new THREE.MeshStandardMaterial({
   map,roughness:.88,emissive:0xaf9e87,emissiveMap:map,emissiveIntensity:.27,
  }));
+ const dockFinish=new THREE.MeshStandardMaterial({map:cityTextures[6],roughness:.87,emissive:0xc2aa97,emissiveMap:cityTextures[6],emissiveIntensity:.3});
  const office=officeFinishes[1];
  const paleStone=bridgeFinish('ashlar',{color:0xc9bb9e,roughness:.92},{wetStone:true});
- materials.push(brick,lawn,paleStone,...officeFinishes,...warehouseFinishes);
+ materials.push(brick,lawn,paleStone,dockFinish,...officeFinishes,...warehouseFinishes);
 
  // Districts describe the left and right banks independently, in the direction of travel.
  const districts=london?[
   [0,'Westminster','park','park'],[570,'Victoria Embankment','park','office'],
-  [1080,'Temple e South Bank','park','office'],[2020,'City e Bankside','office','warehouse'],
-  [2820,'London Bridge e Southwark','office','office'],[3860,'Tower e Shad Thames','park','warehouse'],
-  [4310,'Wapping e Bermondsey','warehouse','park'],[5100,'Wapping e Rotherhithe','warehouse','warehouse'],
-  [6060,'Shadwell e Rotherhithe','park','warehouse'],[6720,'Limehouse e Surrey Docks','warehouse','park'],
+  [1080,'Temple e South Bank','park','office'],[2020,'City e Bankside','office','dock'],
+  [2820,'London Bridge e Southwark','office','office'],[3860,'Tower e Shad Thames','park','dock'],
+  [4310,'Wapping e Bermondsey','warehouse','park'],[5100,'Wapping e Rotherhithe','warehouse','dock'],
+  [6060,'Shadwell e Rotherhithe','park','dock'],[6720,'Limehouse e Surrey Docks','warehouse','park'],
   [7500,'Isle of Dogs e Rotherhithe','office','park'],
  ]:[
   [0,'Île de la Cité e Quartiere Latino','civic','island'],
@@ -625,8 +628,8 @@ export async function makeBridgeRoute(location) {
     const r=random(index,side,n),detail=random(index,side,n+10);
     const z=-36+n*24+3*(r-.5);
     const building=style==='park'?n===1&&r>.78:style==='island'?n%3!==0:r>.13;
-    const footprint=(style==='warehouse'?24:16)+detail*6;
-    const height=style==='office'?16+26*r:style==='warehouse'?8+9*r:12+9*r;
+    const footprint=(style==='dock'?29:style==='warehouse'?24:16)+detail*6;
+    const height=style==='office'?16+26*r:style==='dock'?11+5*r:style==='warehouse'?8+9*r:12+9*r;
     const reserved=frontages.some(front=>front.side===side&&Math.abs(center+z-front.distance)<front.radius);
     if(building&&!reserved)house(houses,side,x+side*(17+8*detail+(style==='island'?8:0)),z,footprint,height,Math.floor(r*97),style);
     if(style==='park'||style==='island'||r>.49)cityTree(background,x+side*(5+6*detail),quayLevel-.05,z+3,6+5*detail,Math.PI*r);
@@ -703,15 +706,21 @@ export async function makeBridgeRoute(location) {
   const structure=new THREE.Group();
   structure.name=name;
   const base=quayLevel;
-  if(style==='photo'||style==='wharf'||style==='containers'){
-   const map=style==='wharf'?cityTextures[4]:style==='containers'?cityTextures[0]:shoreTextures[side>0?0:1];
-   const width=(style==='wharf'?36:style==='containers'?48:side>0?107:74)*scale;
+  if(style==='photo'||style==='wharf'||style==='containers'||style==='globe'){
+   const map=style==='globe'?cityTextures[5]:style==='wharf'?cityTextures[4]:style==='containers'?cityTextures[0]:shoreTextures[side>0?0:1];
+   const width=(style==='globe'?66:style==='wharf'?36:style==='containers'?48:side>0?107:74)*scale;
    const height=width*map.image.height/map.image.width;
    const photo=new THREE.MeshBasicMaterial({map,alphaTest:.60,alphaToCoverage:true,toneMapped:false,side:THREE.DoubleSide});
    materials.push(photo);
    box(structure,paleStone,0,base+1,0,12,2,width);
    const face=part(structure,plane,photo,-side*6.01,base+2+height*.5,0,width,height,1);
    face.rotation.y=side>0?-Math.PI/2:Math.PI/2;
+   if(style==='globe'){
+    for(const z of [-24,-8,8,24]){
+     box(structure,office,2,base+height+3.1,z,4.6,3.8,5.2);
+     box(structure,coping,2,base+height+5.1,z,4.7,.32,5.3);
+    }
+   }
   }else if(style==='wheel'){
    const radius=40;
    for(let n=0;n<36;n++){
@@ -793,6 +802,7 @@ export async function makeBridgeRoute(location) {
   frontage('Tower of London',station('Tower Bridge')-124,1,'fort');
   frontage('Sea Containers House',station('Blackfriars Bridge')-98,-1,'containers');
   frontage('New Crane Wharf',station('Tower Bridge')+1610,1,'wharf');
+  frontage('Globe Wharf',6580,-1,'globe');
  }else{
   frontage('Notre-Dame',station('Pont au Double')-17,-1,'cathedral');
   frontage('Louvre',station('Pont du Carrousel')-33,-1,'fort',1.45);
