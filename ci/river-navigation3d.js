@@ -21,7 +21,7 @@ export async function makeBridgeRoute(location) {
  const shoreNames=banks[Number(london)].flat();
  const loader=new THREE.TextureLoader();
  const images=['media/thames/embankment.webp',london?'media/paris-3d/ciel-du-tamigi.webp':'media/paris-3d/ciel-de-la-seine.webp','media/paris-3d/facade-1.webp',
-  'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map((name,i)=>london&&i===0?'media/paris-3d/westminster-palace.webp':`media/paris-3d/${name}.webp`)];
+  'media/paris-3d/facade-2.webp','media/paris-3d/facade-3.webp','media/paris-3d/plane-tree.webp',...shoreNames.map((name,i)=>london&&i<2?`media/paris-3d/${i===0?'westminster-palace':'county-photographic'}.webp`:`media/paris-3d/${name}.webp`)];
  const [bankTextures,bridgeTextures,landmark,facadeTextures]=await Promise.all([
   Promise.all(images.map(name=>loadTexture(name,true))),
   Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
@@ -548,7 +548,7 @@ export async function makeBridgeRoute(location) {
  for(const [index,texture] of shoreTextures.slice(0,4).entries()){
   const second=index>=2;
   const from=second?124:london?-25:12;
-  photographicBank(texture,index%2?-1:1,from,second?331:181-from,london&&index===0);
+  photographicBank(texture,index%2?-1:1,from,second?331:181-from,london&&index<2);
  }
 
  // The photo cutouts stay upright and hold their proportions as the boat draws abreast.
