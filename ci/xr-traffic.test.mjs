@@ -25,6 +25,9 @@ test('La versione stereoscopica evita il passaggio a specchio senza perdere ciel
 test('Gli scafi sono batched e gli emettitori seguono le unità in entrambe le tratte',async()=>{
  const load=THREE.TextureLoader.prototype.loadAsync;
  const loadGLB=GLTFLoader.prototype.loadAsync;
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async (url,options)=>url instanceof URL&&url.protocol==='file:'
+  ?new Response(await readFile(url),{headers:{'Content-Type':'application/json'}}):originalFetch(url,options);
  GLTFLoader.prototype.loadAsync=async function(url){
   const buffer=await readFile(new URL(url));
   return this.parseAsync(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength),'');
@@ -35,6 +38,10 @@ test('Gli scafi sono batched e gli emettitori seguono le unità in entrambe le t
    const scene=new THREE.Scene(),route=await makeBridgeRoute(name,{compact:true}),traffic=await makeRiverLife(scene,{compact:true});
    traffic.setLocation(name);
    route.update(45);
+   const survey=route.group.getObjectByName('Edifici georeferenziati '+name);
+   assert.ok(survey.userData.surveyFootprints>=2000);
+   assert.ok(survey.children.length>0);
+   assert.ok(route.length>=6000);
    const wakes=Array.from({length:5},()=>new THREE.Vector4());
    traffic.update(.02,45,new THREE.PerspectiveCamera(),wakes,route);
    const boats=traffic.group.children.filter(child=>child.isGroup&&child.visible);
@@ -57,5 +64,6 @@ test('Gli scafi sono batched e gli emettitori seguono le unità in entrambe le t
  }finally{
   THREE.TextureLoader.prototype.loadAsync=load;
   GLTFLoader.prototype.loadAsync=loadGLB;
+  globalThis.fetch=originalFetch;
  }
 });

@@ -1,4 +1,4 @@
-name: Compila Vogata 2.8.0 Android con firma permanente
+name: Compila Vogata 2.9.0 Android con firma permanente
 on:
   workflow_dispatch:
   push:
@@ -32,6 +32,8 @@ on:
       - 'ci/photographic-*.patch'
       - 'ci/prepare-rose.py'
       - 'ci/xr-traffic.test.mjs'
+      - 'ci/*survey*'
+      - 'ci/prepare-materials.py'
 permissions:
   contents: read
   statuses: write
@@ -85,13 +87,25 @@ jobs:
           python3 ci/patch_v260_riverfront.py
           python3 ci/patch_v270_xr.py
           python3 ci/patch_v280_architecture.py
+      - name: Ricostruisci i quartieri con sagome rilevate
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vogata-geo"
+          "$RUNNER_TEMP/vogata-geo/bin/pip" install overturemaps
+          mkdir -p "$RUNNER_TEMP/vogata-data"
+          "$RUNNER_TEMP/vogata-geo/bin/overturemaps" download --release=2026-11-18.0 --bbox=2.261,48.831,2.364,48.874 -f geojson --type=building -o "$RUNNER_TEMP/vogata-data/seine.geojson" &
+          paris=$!
+          "$RUNNER_TEMP/vogata-geo/bin/overturemaps" download --release=2026-11-18.0 --bbox=-0.139,51.488,0.008,51.519 -f geojson --type=building -o "$RUNNER_TEMP/vogata-data/thames.geojson" &
+          london=$!
+          wait "$paris"
+          wait "$london"
+          python3 ci/patch_v290_survey.py "$RUNNER_TEMP/vogata-data"
       - name: Sincronizza motore 3D nell'app Android e aggiorna versione
         run: |
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/
           cmp source/dist/app/lake-model.js source/android/phone/src/main/assets/lake-model.js
           cmp source/dist/app/model3d.js source/android/phone/src/main/assets/model3d.js
-          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 280; versionName = "2.8.0"/' source/android/phone/build.gradle.kts
-          grep 'versionCode = 280' source/android/phone/build.gradle.kts
+          sed -i 's/versionCode = 200; versionName = "2.0.0"/versionCode = 290; versionName = "2.9.0"/' source/android/phone/build.gradle.kts
+          grep 'versionCode = 290' source/android/phone/build.gradle.kts
           python3 - <<'PY'
           from pathlib import Path
           for module in ('phone',):
@@ -123,12 +137,12 @@ jobs:
         run: |
           cd source/dist
           mkdir -p ../../quest-package
-          zip -qr ../../quest-package/Vogata-2.8.0-WebXR.zip app vr
+          zip -qr ../../quest-package/Vogata-2.9.0-WebXR.zip app vr
       - name: Pubblica versione WebXR
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.8.0-WebXR
-          path: quest-package/Vogata-2.8.0-WebXR.zip
+          name: Vogata-2.9.0-WebXR
+          path: quest-package/Vogata-2.9.0-WebXR.zip
       - name: Firma condivisa telefono e orologio
         env:
           SIGNING_KEY: ${{ secrets.VOGATA }}
@@ -165,7 +179,7 @@ jobs:
       - name: Pubblica APK della compilazione
         uses: actions/upload-artifact@v4
         with:
-          name: Vogata-2.8.0-Android
+          name: Vogata-2.9.0-Android
           path: |
             source/android/phone/build/outputs/apk/**/*.apk
           if-no-files-found: error
