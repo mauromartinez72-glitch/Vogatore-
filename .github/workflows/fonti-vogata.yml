@@ -1,4 +1,4 @@
-name: Acquisisci sagome Overture e fotografie delle rive
+name: Acquisisci rilievo alpino e ortofoto
 on:
   push:
     branches: [ambienti-fotografici]
@@ -9,51 +9,45 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - name: Sagome e quote pubbliche
+      - name: Rilievo ufficiale e ortofoto del Lago di Braies
         run: |
-          python -m pip install overturemaps
           mkdir -p sources
-          overturemaps download --bbox=2.261,48.831,2.364,48.874 -f geojson --type=building -o sources/seine.geojson &
-          paris=$!
-          overturemaps download --bbox=-0.139,51.488,0.008,51.519 -f geojson --type=building -o sources/thames.geojson &
-          london=$!
-          wait "$paris"; wait "$london"
-        continue-on-error: true
-      - name: Fotografie Wikimedia in misure standard
-        run: |
           python3 - <<'PY'
-          import hashlib, time
+          from urllib.request import urlopen,Request
+          from urllib.parse import urlencode
           from pathlib import Path
-          from urllib.parse import quote
-          from urllib.request import Request, urlopen
-          dest=Path('sources')
-          dest.mkdir(exist_ok=True)
-          photos={
-              'city': 'City_skyline_2020.jpg',
-              'county': 'County_Hall,_London_seen_from_tour_boat.jpg',
-              'triptych': 'Triptych_Bankside_Development.jpg',
-              'orfevres': 'Paris-Quai_des_Orfèvres.jpg',
-              'marche': 'Quai_du_Marché-Neuf.JPG',
-              'conciergerie': 'Conciergerie_and_Seine_River_seen_from_Pont_Neuf,_Paris.jpg',
-              'somerset': 'Golden_Flame_Golden_Spirit_Golden_Jubilee_Somerset_House_Victoria_Embankment_River_Thames_London_England.jpg',
-              'orsay': "Musée_d'Orsay_seen_from_the_River_Seine.jpg",
-          }
-          for name,filename in photos.items():
-              h=hashlib.md5(filename.encode()).hexdigest()
-              key=f'{h[0]}/{h[:2]}/{quote(filename)}'
-              for base in ['https://thumb.wikimedia.org/wikipedia/commons/thumb/','https://upload.wikimedia.org/wikipedia/commons/thumb/']:
-                  try:
-                      url=base+key+'/1280px-'+quote(filename)
-                      data=urlopen(Request(url,headers={'User-Agent':'Vogata research and rendering/1.0 (Wikimedia Commons attribution)'}),timeout=10).read()
-                      if data[:2] not in (b'\xff\xd8',b'\x89P'): raise ValueError('not photo')
-                      (dest/f'{name}.jpg').write_bytes(data)
-                      break
-                  except Exception as e:
-                      print(name,e)
-              time.sleep(1)
+          import xml.etree.ElementTree as ET
+          output=Path('sources')
+          def get(url,params=None):
+              if params: url+='?'+urlencode(params,doseq=True)
+              return urlopen(Request(url,headers={'User-Agent':'Vogata visual research/1.0'}),timeout=23).read()
+          root='https://geoservices9.civis.bz.it/geoserver/ows'
+          try:
+              caps=get(root,{'service':'WCS','version':'2.0.1','request':'GetCapabilities'})
+              (output/'wcs.xml').write_bytes(caps)
+              ids=[el.text for el in ET.fromstring(caps).iter() if el.tag.endswith('CoverageId')]
+              print([x for x in ids if '2.5' in x or 'Terrain' in x])
+          except Exception as e: print(e)
+          for wms in ['https://geoservices.buergernetz.bz.it/mapproxy/ows','https://geoservices9.civis.bz.it/mapproxy/ows','https://geoservices9.civis.bz.it/geoserver/ows']:
+              try:
+                  caps=get(wms,{'service':'WMS','version':'1.1.1','request':'GetCapabilities'})
+                  xml=ET.fromstring(caps)
+                  available=[el.text for el in xml.iter() if el.tag.endswith('Name') and el.text and ('2020' in el.text or '2023' in el.text)]
+                  print(wms, available[:30])
+                  layer=next(e for e in available if '2020' in e and 'RGB' in e)
+                  data=get(wms,{'service':'WMS','version':'1.1.1','request':'GetMap','layers':layer,'styles':'','srs':'EPSG:4326','bbox':'12.041,46.656,12.129,46.727','width':4096,'height':4096,'format':'image/jpeg'})
+                  if data[:2]!=b'\xff\xd8':raise ValueError(data[:160])
+                  (output/'braies-ortho.jpg').write_bytes(data)
+                  (output/'ortho-provider.txt').write_text(wms+'\n'+layer)
+                  break
+              except Exception as e: print(wms,e)
+          try:
+              tile='Copernicus_DSM_COG_10_N46_00_E012_00_DEM'
+              (output/'braies-global-dtm.tif').write_bytes(get(f'https://copernicus-dem-30m.s3.amazonaws.com/{tile}/{tile}.tif'))
+          except Exception as e: print(e)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: fonti-vogata-rive
+          name: fonti-alpine
           path: sources/
           if-no-files-found: error
