@@ -12,7 +12,7 @@ ci = Path(__file__).resolve().parent
 root = Path("source").resolve()
 app = root / "dist/app"
 native = root / "android/phone/src/main/assets"
-paths = ("scene3d.js", "water-shader.js", "river-survey.js", "river-navigation3d.js")
+paths = ("scene3d.js", "water-shader.js", "river-survey.js", "river-navigation3d.js", "river-life.js")
 subprocess.run(["patch", "--batch", "--forward", "-p1", "-i", str(ci / "river-daylight.patch")], cwd=app, check=True)
 shutil.copy2(ci / "river-daylight.js", app)
 

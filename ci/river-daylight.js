@@ -23,6 +23,30 @@ export function readDaylight(texture){
  return {sun,exposure};
 }
 
+// The directional light supplies the direct sun. Clamp the solar disc in
+// the image used for ambient lighting, so sunlight is not counted twice.
+export function makeSkyFill(texture,exposure){
+ const {width,height,data}=texture.image;
+ const pixels=new Uint16Array(data.length);
+ const {fromHalfFloat,toHalfFloat}=THREE.DataUtils;
+ for(let i=0;i<data.length;i+=4){
+  const red=fromHalfFloat(data[i]),green=fromHalfFloat(data[i+1]),blue=fromHalfFloat(data[i+2]);
+  const peak=Math.max(red,green,blue);
+  const scale=Math.min(exposure,2.1/Math.max(peak,.0001));
+  pixels[i]=toHalfFloat(red*scale);
+  pixels[i+1]=toHalfFloat(green*scale);
+  pixels[i+2]=toHalfFloat(blue*scale);
+  pixels[i+3]=data[i+3];
+ }
+ const fill=new THREE.DataTexture(pixels,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
+ fill.mapping=THREE.EquirectangularReflectionMapping;
+ fill.colorSpace=THREE.LinearSRGBColorSpace;
+ fill.minFilter=fill.magFilter=THREE.LinearFilter;
+ fill.flipY=true;
+ fill.needsUpdate=true;
+ return fill;
+}
+
 export const daylightGLSL=`
 vec3 photographedDaylight(vec3 direction,sampler2D map,float exposure,float yaw){
  float cy=cos(yaw),sy=sin(yaw);

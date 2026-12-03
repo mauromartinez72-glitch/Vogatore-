@@ -4,11 +4,11 @@
  import {makeLakeDetails} from './lake-details.js';
  import {makeWaterEffects} from './water-effects3d.js';
  import {WaterContact, CONTACT_LIMIT} from './water-contact.js';
-+import {daylightGLSL,readDaylight} from './river-daylight.js';
++import {daylightGLSL,makeSkyFill,readDaylight} from './river-daylight.js';
  import {configureWaterShader} from './water-shader.js';
  const here=new URL('./',import.meta.url);
  function lakeSurface(){
-@@ -37,14 +38,34 @@
+@@ -37,14 +38,36 @@
   // Photographic sky only: its hills are cropped out. Actual banks still move in 3D.
   const photos=await loadPhotoAssets({compact});
   const routeKeys=vr?(Object.hasOwn(riverProfiles,vrRoute)?[vrRoute]:[]):Object.keys(riverProfiles);
@@ -17,7 +17,9 @@
 +  :null;
 + if(clearPhoto)clearPhoto.wrapS=THREE.RepeatWrapping;
 + const parisDaylight=clearPhoto&&readDaylight(clearPhoto);
-+ const parisEnv=clearPhoto&&pmrem.fromEquirectangular(clearPhoto);
++ const skyFill=clearPhoto&&makeSkyFill(clearPhoto,parisDaylight.exposure);
++ const parisEnv=skyFill&&pmrem.fromEquirectangular(skyFill);
++ skyFill?.dispose();
 + const daylight={sunny:{value:0},daylightMap:{value:clearPhoto??hdr},daylightExposure:{value:parisDaylight?.exposure??1},daylightYaw:{value:0}};
 + const up=new THREE.Vector3(0,1,0),lightDirection=new THREE.Vector3();
 + let daylightReference=0;
@@ -44,7 +46,7 @@
   void main(){
    vec3 d=normalize(skyPosition);
    vec2 uv=vec2(atan(d.z,d.x)/6.283185307+.5+skyClock*.000015,.50+asin(max(0.,d.y))/3.141592654);
-@@ -62,6 +83,7 @@
+@@ -62,6 +85,7 @@
    clouds=mix(clouds,vec3(luminance),.14);
    clouds=mix(clouds,horizon,.11);
    vec3 citySky=mix(horizon,clouds,smoothstep(-.04,.082,d.y));
@@ -52,7 +54,7 @@
    gl_FragColor=vec4(mix(clearSky,citySky,river),1.);
    #include <colorspace_fragment>
   }
-@@ -84,9 +106,9 @@
+@@ -84,9 +108,9 @@
  
   const environment=makeEnvironment(photos,{vr});scene.add(environment.group);const journey=new globalThis.VogataWorld.Journey();
   const normals=await new THREE.TextureLoader().loadAsync(new URL('media/water-normal.jpg',here).href);normals.wrapS=normals.wrapT=THREE.RepeatWrapping;
@@ -64,7 +66,7 @@
   const contact=new WaterContact();const wakePoints=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());const wakeDirections=Array.from({length:CONTACT_LIMIT},()=>new THREE.Vector4());
   uniforms.river=river;uniforms.waterCity={value:photos.sky};uniforms.londonLight=londonLight;uniforms.bridgeShade={value:new THREE.Vector2(10000,0)};uniforms.strokePoints={value:wakePoints};uniforms.strokeDirections={value:wakeDirections};
   water.material.fragmentShader=configureWaterShader(water.material.fragmentShader,{stereo:compact,compact});scene.add(water);
-@@ -118,7 +140,7 @@
+@@ -118,7 +142,7 @@
    if(next){
     routeStart=journey.distance;
     routeSession=window.lakeState?.sessionId??null;
@@ -73,7 +75,7 @@
     next.group.visible=true;
     sky.material.uniforms.urbanSky.value=next.sky;
     uniforms.waterCity.value=next.sky;
-@@ -126,20 +148,35 @@
+@@ -126,20 +150,35 @@
    river.value=Number(urban);
    const london=location==='thames';
    londonLight.value=Number(london);
@@ -115,7 +117,7 @@
    window.VogataSound?.setLocation(location);
    return location;
   }
-@@ -194,6 +231,7 @@
+@@ -194,6 +233,7 @@
     }
     const position=activeRoute.update(station);
     uniforms.bridgeShade.value.set(position.axial,position.halfDepth);
@@ -123,7 +125,7 @@
     riverLife?.update(elapsed,station,listenerFacing,trafficWakes,activeRoute);
    }
    else{riverLife?.update(0,0,camera,trafficWakes);environment.update(journey.distance,clock);details.update(journey.distance,clock,state.running,state.course,journey.speed);}uniforms.journey.value=journey.distance;uniforms.rowSpeed.value=Math.min(1,journey.speed/2);
-@@ -232,7 +270,7 @@
+@@ -232,7 +272,7 @@
   function resize(){if(!renderer.xr.isPresenting){const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;camera.aspect=w/h;updateCameraFov();renderer.setSize(w,h,false)}}
   if(vr&&vrRoute)setLocation(vrRoute);
   addEventListener('resize',resize);if(!manual)renderer.setAnimationLoop(frame);onStatus('ready');
@@ -216,7 +218,7 @@
    for(const [s,lateral,cx,cz,height,style,shape,holes,,name] of rows.get(index)||[]){
     if(keepClear(s,lateral,name))continue;
     if(compact&&Math.abs(lateral)>245&&height<37)continue;
-@@ -103,10 +121,31 @@
+@@ -103,10 +121,30 @@
       wall(walls[style],ring[i],ring[(i+1)%ring.length],base,top,repeatPerFacade[style],variation,tint);
      }
     }
@@ -242,12 +244,19 @@
    if(cap.position.length)part.add(meshFrom(cap,roofs));
 +  if(bands.position.length)part.add(meshFrom(bands,trim));
 +  for(const mesh of part.children){
-+   mesh.castShadow=!compact;
 +   mesh.receiveShadow=!compact;
 +  }
    group.add(part);
    return {part,origin};
   }
+@@ -126,6 +164,7 @@
+    const {part,origin}=residents.get(i),x=origin.x-frame.x,z=origin.z-frame.z;
+    part.position.set(cos*x-sin*z,0,sin*x+cos*z);
+    part.rotation.y=-frame.yaw;
++   for(const mesh of part.children)mesh.castShadow=!compact&&Math.abs(i*segmentSize-station)<320;
+   }
+  }
+  return {group,update,dispose(){
 @@ -133,5 +172,6 @@
    residents.clear();
    textures.forEach(texture=>texture.dispose());
@@ -344,3 +353,14 @@
   }
   update(0);
   return {group,sky,bridgeCenter,bridgeDepth,update,pointAt,trafficLane,length:itinerary.length,dispose(){
+--- a/river-life.js
++++ b/river-life.js
+@@ -99,7 +99,7 @@
+     const z=THREE.MathUtils.lerp(z0,z1,t);
+     const raisedZ=z+(1.-t)*.32-t*.83;
+     positions.push(sign*width*curve,.61,z,sign*width*curve*.91,y,raisedZ);
+-    const u=sign>0?t:1-t;
++    const u=sign>0?1-t:t;
+     uvs.push(u,0,u,1);
+     if(i<spans){
+      const n=offset+i*2;
