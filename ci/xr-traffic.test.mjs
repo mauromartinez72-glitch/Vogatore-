@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {GLTFLoader} from '../../dist/app/vendor/GLTFLoader.js';
 import * as THREE from '../../dist/app/vendor/three.module.js';
 import {makeRiverLife} from '../../dist/app/river-life.js';
 import {makeBridgeRoute} from '../../dist/app/river-navigation3d.js';
@@ -22,6 +24,11 @@ test('La versione stereoscopica evita il passaggio a specchio senza perdere ciel
 
 test('Gli scafi sono batched e gli emettitori seguono le unità in entrambe le tratte',async()=>{
  const load=THREE.TextureLoader.prototype.loadAsync;
+ const loadGLB=GLTFLoader.prototype.loadAsync;
+ GLTFLoader.prototype.loadAsync=async function(url){
+  const buffer=await readFile(new URL(url));
+  return this.parseAsync(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength),'');
+ };
  THREE.TextureLoader.prototype.loadAsync=async()=>new THREE.Texture({width:256,height:128});
  try{
   for(const name of ['seine','thames']){
@@ -39,11 +46,16 @@ test('Gli scafi sono batched e gli emettitori seguono le unità in entrambe le t
     assert.ok(motor.visible);
     assert.ok(motor.position.distanceTo(boat.position)>3);
     const tower=route.group.getObjectByName(name==='seine'?'Tour Eiffel':'Elizabeth Tower');
-    assert.ok(tower.isGroup&&tower.children.length>1);
+    assert.ok(tower.isGroup&&tower.children.length>0&&tower.userData.architectureAsset);
+    const dimensions=new THREE.Box3().setFromObject(tower).getSize(new THREE.Vector3());
+    assert.ok(Math.abs(dimensions.y-(name==='seine'?330:96))<1);
    }
    traffic.setLocation('lake');
    assert.ok(traffic.engines.every(motor=>!motor.visible));
    traffic.dispose();route.dispose();
   }
- }finally{THREE.TextureLoader.prototype.loadAsync=load;}
+ }finally{
+  THREE.TextureLoader.prototype.loadAsync=load;
+  GLTFLoader.prototype.loadAsync=loadGLB;
+ }
 });

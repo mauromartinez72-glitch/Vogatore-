@@ -1,0 +1,11 @@
+--- scene3d.js
++++ scene3d.js
+@@ -53,6 +53,8 @@
+   clearSky=mix(clearSky,cloudPhoto,.62*smoothstep(.02,.18,d.y));
+   vec2 cityUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.10+max(0.,d.y)*1.44,0.,1.));
+   vec3 clouds=texture2D(urbanSky,cityUV).rgb;
++  vec3 overhead=texture2D(urbanSky,vec2(cityUV.x,.81)).rgb;
++  clouds=mix(clouds,mix(overhead,vec3(.41,.44,.47),.71),smoothstep(.31,.65,d.y));
+   vec3 horizon=mix(vec3(.54,.44,.34),vec3(.48,.49,.48),londonLight);
+   float luminance=dot(clouds,vec3(.2126,.7152,.0722));
+   clouds=mix(clouds,vec3(luminance),.14);

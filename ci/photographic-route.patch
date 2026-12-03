@@ -1,0 +1,173 @@
+--- river-navigation3d.js
++++ river-navigation3d.js
+@@ -1,6 +1,7 @@
+ import * as THREE from './vendor/three.module.js';
+ 
+ import {riverItineraries,positionAlong} from './river-itinerary.js';
++import {loadArchitecture,disposeArchitecture} from './architecture.js';
+ import {riverfronts} from './riverfront.js';
+ 
+ const sectionLength=96,bridgeCenter=89,bridgeWidth=104,bridgeDepth=24;
+@@ -17,13 +18,12 @@
+   ...(london?['media/paris-3d/westminster-palace.webp','media/paris-3d/county-photographic.webp']:[])];
+  const landmarksByRoute=riverfronts[location];
+  const frontageKeys=[...new Set(landmarksByRoute.flatMap(block=>block.parts.map(part=>part.texture)))];
+- const [bankTextures,bridgeTextures,landmark,facadeTextures,cityTextures,closeupTextures,frontageTextures]=await Promise.all([
++ const [bankTextures,bridgeTextures,facadeTextures,cityTextures,closeupTextures,frontageTextures]=await Promise.all([
+   Promise.all(images.map(name=>loadTexture(name,true))),
+   Promise.all(['ashlar','granite','paint','iron'].map(async name=>[
+    name,await loadTexture(`media/paris-3d/bridge-${name}-color.webp`,true,true),
+    await loadTexture(`media/paris-3d/bridge-${name}-surface.webp`,false,true),
+   ])),
+-  loadTexture(london?'media/paris-3d/elizabeth-tower.webp':'media/paris-3d/tour-eiffel.webp',true),
+   Promise.all((london?['westminster-span-0','westminster-span-1','westminster-span-2']:['alexandre-relief'])
+    .map(name=>loadTexture(`media/paris-3d/${name}.webp`,true))),
+   Promise.all(['south-bank','city-glass','warehouse-arches','warehouse-balconies','new-crane-wharf','rotherhithe-facade','rotherhithe-windows']
+@@ -42,7 +42,6 @@
+  const [stone,sky,...facades]=bankTextures;
+  const shoreTextures=facades.splice(4);
+  for(const photo of [...shoreTextures,...cityTextures,...facades])photo.anisotropy=8;
+- landmark.anisotropy=8;
+  const foliage=facades.pop();
+  const surfaces=new Map(bridgeTextures.map(([name,color,detail])=>[name,{color,detail}]));
+  stone.wrapS=stone.wrapT=sky.wrapS=THREE.RepeatWrapping;
+@@ -531,85 +530,6 @@
+   channel.add(object);
+   landmarks.push({object,distance,lateral,turn});
+  };
+- function landmarkTower(){
+-  const tower=new THREE.Group(),y0=quayLevel;
+-  tower.name=london?'Elizabeth Tower':'Tour Eiffel';
+-  if(london){
+-   const stoneFinish=bridgeFinish('ashlar',{color:0xc2a987,roughness:.82});
+-   materials.push(stoneFinish);
+-   box(tower,stoneFinish,0,y0+16,0,6.6,32,6.6);
+-   box(tower,stoneFinish,0,y0+34.4,0,6.9,5.6,6.9);
+-   for(const direction of [-1,1]){
+-    for(const z of [-3.24,3.24]){
+-     box(tower,stoneFinish,direction*3.23,y0+16.8,z,.42,33.6,.41);
+-     part(tower,peg,gilding,direction*3.35,y0+38.5,z,.15,3,.15);
+-    }
+-    const clockRadius=2.15,clockY=y0+34.27;
+-    const clock=part(tower,roundCornice,capstone,0,clockY,direction*3.51,clockRadius,.15,clockRadius);
+-    clock.rotation.x=Math.PI*.5;
+-    const clockSide=part(tower,roundCornice,capstone,direction*3.51,clockY,0,clockRadius,.15,clockRadius);
+-    clockSide.rotation.z=Math.PI*.5;
+-    for(let i=0;i<12;i++){
+-     const angle=i*Math.PI/6,dx=Math.sin(angle)*1.76,dy=Math.cos(angle)*1.76;
+-     box(tower,dark,dx,clockY+dy,direction*3.61,.12,.15,.033);
+-     box(tower,dark,direction*3.61,clockY+dy,dx,.033,.15,.12);
+-    }
+-    rail(tower,iron,-.26,clockY-.15,direction*3.64,1.10,clockY+.89,direction*3.64,.13);
+-    rail(tower,iron,direction*3.64,clockY-.15,-.26,direction*3.64,clockY+.89,1.10,.13);
+-   }
+-   for(const y of [5,13,22,29,31.9,37.2])box(tower,coping,0,y0+y,0,6.95,.28,6.95);
+-   const spire=new THREE.ConeGeometry(1,1,4,1,false,Math.PI/4);
+-   geometries.push(spire);part(tower,spire,roof,0,y0+40.2,0,5.1,7.3,5.1);
+-   part(tower,peg,gilding,0,y0+44.0,0,.15,2.4,.15);
+-   const facade=part(tower,plane,new THREE.MeshStandardMaterial({
+-    map:landmark,alphaTest:.55,roughness:.94,side:THREE.DoubleSide,
+-   }),-3.40,y0+21.4,0,42*landmark.image.width/landmark.image.height,42,1);
+-   facade.rotation.y=-Math.PI*.5;materials.push(facade.material);
+-  }else{
+-   const frames=[[0,21,4.0],[8,17.1,3.2],[15,13.2,2.8],[23,9.3,2.4],[32,6.45,2.15],
+-    [39,5.04,1.85],[49,3.63,1.48],[60,2.77,1.21],[72,2.08,.98],[83,1.48,.71],[94,1.1,.56],[103,.88,.62],[110,.34,.33]];
+-   const metal=bridgeFinish('iron',{color:0x8c7358,roughness:.81,metalness:.41,emissive:0x483a2d,emissiveIntensity:.125});
+-   materials.push(metal);
+-   const edges=[[-1,-1],[1,-1],[1,1],[-1,1]];
+-   for(const [sx,sz] of edges){
+-    box(tower,cutwater,sx*21,y0+.69,sz*21,5.8,1.42,5.8);
+-    for(let n=1;n<frames.length;n++){
+-     const [a,r,w]=frames[n-1],[b,q,v]=frames[n];
+-     const inner=n<5?.62:.31;
+-     for(const edge of [-1,1]){
+-      const x0=sx*r+edge*w*inner,z0=sz*r-edge*w*inner;
+-      const x1=sx*q+edge*v*inner,z1=sz*q-edge*v*inner;
+-      rail(tower,metal,x0,y0+a,z0,x1,y0+b,z1,Math.max(.18,w*.31));
+-      rail(tower,metal,sx*r+edge*w*inner,y0+a,sz*r-edge*w*inner,
+-       sx*q-edge*v*inner,y0+b,sz*q+edge*v*inner,Math.max(.075,w*.088));
+-     }
+-    }
+-   }
+-   for(let n=3;n<frames.length;n++){
+-    const [a,r,w]=frames[n-1],[b,q]=frames[n];
+-    for(let i=0;i<4;i++){
+-     const [sx,sz]=edges[i],[tx,tz]=edges[(i+1)%4];
+-     rail(tower,metal,sx*q,y0+b,sz*q,tx*q,y0+b,tz*q,w*.23);
+-     if(n>=4)rail(tower,metal,sx*r,y0+a,sz*r,tx*q,y0+b,tz*q,w*.11);
+-     if(!compact&&n>=4)rail(tower,metal,tx*r,y0+a,tz*r,sx*q,y0+b,sz*q,w*.11);
+-    }
+-   }
+-   for(const edge of [-1,1]){
+-    for(const axis of [0,1]){
+-     const point=u=>{
+-      const dx=u*14,h=18.4*Math.sqrt(Math.max(0,1-u*u));
+-      const span=edge*(17.0-6.7*Math.sqrt(Math.max(0,1-u*u)));
+-      return axis?[span,y0+h,dx]:[dx,y0+h,span];
+-     };
+-     for(let i=0;i<22;i++)rail(tower,metal,...point(-1+i/11),...point(-1+(i+1)/11),.40);
+-    }
+-   }
+-   for(const [y,w] of [[22,20],[39,12],[103,3.8]])box(tower,metal,0,y0+y,0,w,.91,w);
+-   part(tower,peg,iron,0,y0+111.7,0,.11,4.6,.11);
+-  }
+-  merge(tower);
+-  return tower;
+- }
+  // Build depth in front of and behind the bridge: walls, terraces, trees, and roof volumes.
+  function tiledBlock(parent,finish,x,y,z,w,h,d){
+   const geometry=new THREE.BoxGeometry(w,h,d);
+@@ -1139,9 +1059,33 @@
+   if(!model.keepFront)frontages.push({side:model.side,distance:position,radius:model.width*.52});
+  }
+  const frontages=[];
++ const [slate,elizabeth,rose]=await Promise.all([
++  loadTexture('media/paris-3d/bridge-granite-color.webp',true,true),
++  london?loadTexture('media/paris-3d/elizabeth-tower.webp',true):null,
++  london?null:loadTexture('media/architecture/rose-sud.webp',true),
++ ]);
++ const architecture=await loadArchitecture(location,itinerary,compact,{
++  stone:surfaces.get('ashlar'),iron:surfaces.get('iron'),
++ },{roof:slate,westminster:shoreTextures[0],elizabeth,rose});
++ const modeledBuildings=new Set();
++ for(const {scene,radius,station,lateral,turn} of architecture){
++  const side=Math.sign(lateral);
++  scene.position.y=quayLevel-.08;
++  register(scene,station,lateral,turn);
++  modeledBuildings.add(scene.name);
++  frontages.push({side,distance:station,radius});
++  // Support terrain behind the tiled quay, including deep landmark sites such as the Champ de Mars.
++  const ground=new THREE.Group();
++  const near=quay+98,far=Math.max(near+2,Math.abs(lateral)+radius+50);
++  box(ground,scene.name==='Tour Eiffel'||scene.name==='Palais de Chaillot'?lawn:paving,
++   side*(near+far)/2,quayLevel-.31,0,far-near,.56,radius*2+120);
++  register(ground,station);
++ }
++
+  const warehouseRoof=new THREE.CylinderGeometry(1,1.16,1,4,1,false,Math.PI/4);
+  geometries.push(warehouseRoof);
+  function frontage(name,distance,side,style,scale=1){
++  if(modeledBuildings.has(name))return;
+   const structure=new THREE.Group();
+   structure.name=name;
+   const base=quayLevel;
+@@ -1262,8 +1206,7 @@
+   frontage('Palais de Chaillot',station('Pont d’Iéna')-40,-1,'fort',1.5);
+   frontage('Maison de la Radio',station('Pont de Grenelle')-190,-1,'radio');
+  }
+- register(landmarkTower(),london?station('Westminster Bridge')-34:station('Pont d’Iéna')+98,quay+(london?11:78));
+- for(const landmark of landmarksByRoute)riverfrontBuilding(landmark);
++ for(const landmark of landmarksByRoute)if(!modeledBuildings.has(landmark.name))riverfrontBuilding(landmark);
+  // Submit the stone, foliage, and railing in batches instead of hundreds of separate draw calls.
+  function merge(parent){
+   const buckets=new Map();
+@@ -1401,7 +1344,8 @@
+   group.removeFromParent();
+   for(const tile of tiles.values())releaseTile(tile);
+   tiles.clear();
+-  [stone,sky,foliage,...facadeTextures,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),landmark,...facades,...shoreTextures,...cityTextures,...closeupTextures,...frontageTextures,glazed].forEach(t=>t.dispose());
++  disposeArchitecture(architecture);
++  [slate,stone,sky,foliage,...facadeTextures,...bridgeTextures.flatMap(([,color,detail])=>[color,detail]),...facades,...shoreTextures,...cityTextures,...closeupTextures,...frontageTextures,glazed,elizabeth,rose].forEach(t=>t?.dispose());
+   materials.forEach(m=>m.dispose());
+   geometries.forEach(g=>g.dispose());
+  }};
