@@ -1,4 +1,4 @@
-name: Acquisisci dati originali per Vogata
+name: Acquisisci sagome Overture e fotografie delle rive
 on:
   push:
     branches: [ambienti-fotografici]
@@ -9,81 +9,51 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - name: Acquisizione foto con disponibilità pubblica e dati geografici
+      - name: Sagome e quote pubbliche
+        run: |
+          python -m pip install overturemaps
+          mkdir -p sources
+          overturemaps download --bbox=2.261,48.831,2.364,48.874 -f geojson --type=building -o sources/seine.geojson &
+          paris=$!
+          overturemaps download --bbox=-0.139,51.488,0.008,51.519 -f geojson --type=building -o sources/thames.geojson &
+          london=$!
+          wait "$paris"; wait "$london"
+        continue-on-error: true
+      - name: Fotografie Wikimedia in misure standard
         run: |
           python3 - <<'PY'
-          import hashlib, json, concurrent.futures
+          import hashlib, time
           from pathlib import Path
-          from urllib.parse import quote, urlencode
+          from urllib.parse import quote
           from urllib.request import Request, urlopen
           dest=Path('sources')
-          dest.mkdir()
-          def get(url,timeout=32):
-              return urlopen(Request(url,headers={'User-Agent':'Vogata research and rendering/1.0 (public asset licensing review)'}),timeout=timeout).read()
+          dest.mkdir(exist_ok=True)
           photos={
-              'butlers': 'Butlers_Wharf_from_Tower_Bridge.jpg',
               'city': 'City_skyline_2020.jpg',
               'county': 'County_Hall,_London_seen_from_tour_boat.jpg',
               'triptych': 'Triptych_Bankside_Development.jpg',
               'orfevres': 'Paris-Quai_des_Orfèvres.jpg',
               'marche': 'Quai_du_Marché-Neuf.JPG',
               'conciergerie': 'Conciergerie_and_Seine_River_seen_from_Pont_Neuf,_Paris.jpg',
-              'island': 'Ile_de_la_Cité_@_Seine_@_Paris_(30623164095).jpg',
               'somerset': 'Golden_Flame_Golden_Spirit_Golden_Jubilee_Somerset_House_Victoria_Embankment_River_Thames_London_England.jpg',
               'orsay': "Musée_d'Orsay_seen_from_the_River_Seine.jpg",
           }
-          def photo(kv):
-              name,filename=kv
+          for name,filename in photos.items():
               h=hashlib.md5(filename.encode()).hexdigest()
               key=f'{h[0]}/{h[:2]}/{quote(filename)}'
-              for url in ['https://upload.wikimedia.org/wikipedia/commons/'+key,'https://commons.wikimedia.org/wiki/Special:FilePath/'+quote(filename)]:
+              for base in ['https://thumb.wikimedia.org/wikipedia/commons/thumb/','https://upload.wikimedia.org/wikipedia/commons/thumb/']:
                   try:
-                      data=get(url)
+                      url=base+key+'/1280px-'+quote(filename)
+                      data=urlopen(Request(url,headers={'User-Agent':'Vogata research and rendering/1.0 (Wikimedia Commons attribution)'}),timeout=10).read()
                       if data[:2] not in (b'\xff\xd8',b'\x89P'): raise ValueError('not photo')
                       (dest/f'{name}.jpg').write_bytes(data)
-                      return
+                      break
                   except Exception as e:
                       print(name,e)
-          def buildings(name,bbox):
-              q=f'[out:json][timeout:105];(way["building"]({bbox}););out tags geom;'
-              for base in ['https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter']:
-                  try:
-                      payload=get(base+'?'+urlencode({'data':q}),68)
-                      assert len(json.loads(payload)['elements']) > 500
-                      (dest/f'{name}-osm.json').write_bytes(payload)
-                      return
-                  except Exception as e: print(base,name,e)
-              raise RuntimeError(f'No OSM response for {name}')
-          def polyhaven(asset):
-              try:
-                  info=json.loads(get('https://api.polyhaven.com/files/'+asset))
-                  (dest/f'{asset}-catalogue.json').write_text(json.dumps(info))
-                  if 'gltf' in info:
-                      data=info['gltf']['2k']['gltf']
-                      for p,row in (data.get('include') or {}).items():
-                          f=dest/asset/p;f.parent.mkdir(parents=True,exist_ok=True)
-                          f.write_bytes(get(row['url']))
-                      (dest/asset/(asset+'.gltf')).write_bytes(get(data['url']))
-                  elif 'diff' in info:
-                      for channel in ['diff','nor_gl','rough']:
-                          if channel in info:
-                              row=info[channel]['2k']['jpg']
-                              (dest/f'{asset}-{channel}.jpg').write_bytes(get(row['url']))
-                  else:
-                      row=info['hdri']['4k']['hdr']
-                      (dest/f'{asset}.hdr').write_bytes(get(row['url']))
-              except Exception as e:
-                  print(asset,e)
-          with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
-              jobs=[pool.submit(buildings,'seine','48.827,2.260,48.877,2.366'),pool.submit(buildings,'thames','51.486,-0.139,51.520,0.008')]
-              jobs.extend(pool.submit(photo,kv) for kv in photos.items())
-              jobs.extend(pool.submit(polyhaven,v) for v in ['rock_moss_set_01','boulder_01','forest_floor','rocky_terrain_02','water_worn_rocks','overcast_soil_puresky'])
-              for job in concurrent.futures.as_completed(jobs):
-                  try: job.result()
-                  except Exception as e: print(e)
+              time.sleep(1)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: fonti-vogata
+          name: fonti-vogata-rive
           path: sources/
           if-no-files-found: error
