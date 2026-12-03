@@ -1,11 +1,24 @@
 --- scene3d.js
 +++ scene3d.js
-@@ -53,6 +53,8 @@
+@@ -43,8 +43,8 @@
+  }))).filter(Boolean));
+  const skyClock={value:0},river={value:0},londonLight={value:0};
+  photos.sky.wrapS=THREE.RepeatWrapping;
+- const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},urbanSky:{value:riverRoutes.get('seine')?.sky??photos.sky},skyClock,river,londonLight},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
+- uniform sampler2D skyPhoto;uniform sampler2D urbanSky;uniform float skyClock,river,londonLight;varying vec3 skyPosition;
++ const sky=new THREE.Mesh(new THREE.SphereGeometry(7800,32,16),new THREE.ShaderMaterial({uniforms:{skyPhoto:{value:photos.sky},urbanOverhead:{value:hdr},urbanSky:{value:riverRoutes.get('seine')?.sky??photos.sky},skyClock,river,londonLight},side:THREE.BackSide,depthWrite:false,vertexShader:`varying vec3 skyPosition;void main(){skyPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`
++ uniform sampler2D skyPhoto;uniform sampler2D urbanOverhead;uniform sampler2D urbanSky;uniform float skyClock,river,londonLight;varying vec3 skyPosition;
+  void main(){
+   vec3 d=normalize(skyPosition);
+   vec2 uv=vec2(atan(d.z,d.x)/6.283185307+.5+skyClock*.000015,.50+asin(max(0.,d.y))/3.141592654);
+@@ -53,6 +53,10 @@
    clearSky=mix(clearSky,cloudPhoto,.62*smoothstep(.02,.18,d.y));
    vec2 cityUV=vec2(atan(d.z,d.x)/6.283185307+.36,clamp(.10+max(0.,d.y)*1.44,0.,1.));
    vec3 clouds=texture2D(urbanSky,cityUV).rgb;
-+  vec3 overhead=texture2D(urbanSky,vec2(cityUV.x,.81)).rgb;
-+  clouds=mix(clouds,mix(overhead,vec3(.41,.44,.47),.71),smoothstep(.31,.65,d.y));
++  vec2 overheadUV=vec2(fract(cityUV.x-.25),.5+asin(clamp(d.y,0.,1.))/3.141592654);
++  vec3 overhead=texture2D(urbanOverhead,overheadUV).rgb*.66;
++  overhead=overhead/(vec3(.7)+overhead);
++  clouds=mix(clouds,overhead,smoothstep(.15,.43,d.y));
    vec3 horizon=mix(vec3(.54,.44,.34),vec3(.48,.49,.48),londonLight);
    float luminance=dot(clouds,vec3(.2126,.7152,.0722));
    clouds=mix(clouds,vec3(luminance),.14);

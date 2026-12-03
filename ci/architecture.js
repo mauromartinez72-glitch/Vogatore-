@@ -126,11 +126,11 @@ function addClockFaces(tower,photo){
 }
 
 function addSouthRose(cathedral,photo){
- const angle=THREE.MathUtils.degToRad(-25.3);
- const face=new THREE.Mesh(new THREE.CircleGeometry(4.55,48),
-  new THREE.MeshStandardMaterial({map:photo,roughness:.88}));
- const wall=22.66,along=3.68;
- face.position.set(Math.sin(angle)*wall+Math.cos(angle)*along,40.28,
+ const angle=THREE.MathUtils.degToRad(-24.7);
+ const face=new THREE.Mesh(new THREE.CircleGeometry(4.27,48),
+  new THREE.MeshStandardMaterial({map:photo,color:0xbbad97,roughness:.88}));
+ const wall=22.46,along=2.79;
+ face.position.set(Math.sin(angle)*wall+Math.cos(angle)*along,27.80,
   Math.cos(angle)*wall-Math.sin(angle)*along);
  face.rotation.y=angle;
  cathedral.add(face);
