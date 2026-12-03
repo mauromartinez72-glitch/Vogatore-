@@ -9,36 +9,32 @@ jobs:
   models:
     runs-on: ubuntu-latest
     steps:
-      - name: Scarica i modelli da esaminare
+      - name: Recupera riferimenti fotografici
         run: |
           python3 - <<'PY'
-          from urllib.request import urlopen
+          from urllib.request import Request, urlopen
+          from urllib.parse import quote
           from pathlib import Path
-          import json, hashlib, concurrent.futures
-          base = 'https://open-landmarks.benmaps.fr'
-          folder = Path('landmarks')
-          folder.mkdir()
-          def get(path):
-              return urlopen(base + path, timeout=20).read()
-          release = json.loads(get('/api/v1/preview.json'))
-          catalogue = json.loads(get(release['catalogue']))
-          db = json.loads(get(catalogue['assets']))
-          entries = db['assets']
-          names = {'eiffel-tower','tour-eiffel', 'elizabeth-tower','palace-of-westminster','musee-d-orsay','musee-dorsay','grand-palais','notre-dame','les-invalides','palais-de-chaillot','louvre','louvre-palace','london-eye'}
-          print([item['id'] for item in entries])
-          def save(item):
-              name = item['id']
-              (folder / f'{name}.json').write_text(json.dumps(item,indent=2))
-              for lod in ('detail','low'):
-                  record = item['lods'][lod]
-                  model = get(record['url'])
-                  assert hashlib.sha256(model).hexdigest() == record['sha256']
-                  (folder / f'{name}-{lod}.glb').write_bytes(model)
-          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-              list(pool.map(save, (item for item in entries if item['id'] in names)))
+          import hashlib
+          Path('landmarks').mkdir()
+          for local, filename in {
+              'notre-dame': 'South_facade_of_Notre-Dame_de_Paris.jpg',
+              'notre-dame-alt': 'Cathédrale_Notre-Dame_façade_sud_Paris_1.jpg',
+              'orsay': 'Orsay_Museum.JPG',
+              'orsay-alt': "Musée_d'Orsay_et_la_Seine.jpg",
+              'westminster-nord': 'North_Front_detail,_Palace_of_Westminster.jpg',
+          }.items():
+              digest = hashlib.md5(filename.encode()).hexdigest()
+              url = f'https://upload.wikimedia.org/wikipedia/commons/{digest[0]}/{digest[:2]}/{quote(filename)}'
+              try:
+                  request = Request(url, headers={'User-Agent':'Vogata visual references/1.0'})
+                  data = urlopen(request, timeout=16).read()
+                  (Path('landmarks') / f'{local}.jpg').write_bytes(data)
+              except Exception as error:
+                  print(local, error)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: architettura-sorgenti
+          name: architettura-fotografie
           path: landmarks/
           if-no-files-found: error
