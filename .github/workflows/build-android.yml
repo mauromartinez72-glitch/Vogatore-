@@ -49,6 +49,12 @@ jobs:
               description: 'Compilazione e firma APK in corso'
             })
       - uses: actions/checkout@v4
+      - name: Installa il convertitore audio
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Estrai sorgenti originali
         run: |
           shopt -s nullglob
