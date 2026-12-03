@@ -5,10 +5,28 @@
  const info = byId('riverFilmInfo');
  const closeFilm = byId('closeRiverFilm');
  const films = {
-  seine: {label:'Senna · ripresa reale', file:'senna.mp4'},
   thames: {label:'Tamigi · ripresa reale', file:'tamigi.mp4'},
  };
- if (window.Android) for (const link of dialog.querySelectorAll('a[target]')) link.removeAttribute('target');
+ const online = byId('riverOnline');
+ const player = byId('riverOnlinePlayer');
+ for (const link of dialog.querySelectorAll('a[target]')) {
+  if (window.Android) link.removeAttribute('target');
+  else if (link.dataset.youtube && location.protocol !== 'file:') {
+   link.addEventListener('click', event => {
+    event.preventDefault();
+    const iframe = document.createElement('iframe');
+    iframe.src = 'https://www.youtube.com/embed/' + link.dataset.youtube;
+    iframe.title = link.textContent;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.allow = 'encrypted-media; picture-in-picture; fullscreen';
+    iframe.allowFullscreen = true;
+    byId('riverOnlineSource').href = link.href;
+    player.replaceChildren(iframe);
+    online.showModal();
+   });
+  }
+ }
+ online.addEventListener('close', () => player.replaceChildren());
  let selection = null;
  let playbackRequested = false;
 

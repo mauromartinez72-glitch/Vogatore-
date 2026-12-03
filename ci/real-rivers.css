@@ -6,3 +6,5 @@ body.real-river :is(#lake,#boat,#scene3d,.location,.graphics-warning,#riverEnd) 
 #riverFilm[hidden],.river-film-control[hidden] {display:none}
 .real-river-links {display:grid;gap:12px;margin:12px 0}
 #realRivers details a {color:var(--mint)}
+#riverOnline {width:min(850px,95vw)}
+#riverOnlinePlayer iframe {display:block;width:100%;height:clamp(200px,55vh,460px);border:0}

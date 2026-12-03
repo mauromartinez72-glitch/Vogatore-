@@ -1,5 +1,6 @@
 from hashlib import sha256
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,6 @@ app = root / "dist/app"
 native = root / "android/phone/src/main"
 assets = native / "assets"
 films = {
-    "senna": (34718049, "6a9d98089ff13047c5b2e757d70b8fb204e1b6d3d5f844391cc1bf2d265f8cda"),
     "tamigi": (35286692, "1778bd095d59ad43049368753f246028d12b5ba2d251a19b28e363b0e6f15517"),
 }
 
@@ -68,7 +68,7 @@ if not local:
         shutil.copy2(app / path, assets / path)
     shutil.copytree(video_dir, assets / "media/riprese", dirs_exist_ok=True)
     activity = native / "java/it/ioclub/vogata/MainActivity.kt"
-    allowed = __import__("re").findall(r'<a href="(https://[^"]+)', panel)
+    allowed = re.findall(r'<a[^>]* href="(https://[^"]+)', panel)
     entries = ",\n     ".join(f'"{url}"' for url in allowed)
     old = 'override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=r.url.host!="appassets.androidplatform.net"'
     new = '''override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest):Boolean{
