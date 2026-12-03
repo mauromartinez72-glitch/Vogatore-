@@ -1,0 +1,8 @@
+#riverFilm {position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08151b;z-index:1}
+body.real-river :is(#lake,#boat,#scene3d,.location,.graphics-warning,#riverEnd) {visibility:hidden}
+.river-film-control {position:fixed;z-index:7;top:max(60px,calc(env(safe-area-inset-top) + 52px));margin:0;padding:7px 10px;background:#10292de8;border:1px solid #9de2ca65;border-radius:6px;color:#fff;font-size:.8rem}
+#riverFilmInfo {left:16px;max-width:62%}
+#closeRiverFilm {right:16px}
+#riverFilm[hidden],.river-film-control[hidden] {display:none}
+.real-river-links {display:grid;gap:12px;margin:12px 0}
+#realRivers details a {color:var(--mint)}
