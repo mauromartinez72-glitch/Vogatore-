@@ -1,0 +1,50 @@
+name: Recupera cielo sereno e fotografie dei ponti
+on:
+  push:
+    branches: [parigi-serena-londra]
+    paths: [.github/workflows/fonti-luce.yml]
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fotografie aperte
+        run: |
+          mkdir -p photos
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.parse import quote
+          def grab(url,name):
+              try:
+                  request=Request(url,headers={'User-Agent':'Vogata visual references/1.0'})
+                  data=urlopen(request,timeout=22).read()
+                  if data[:2] in (b'\xff\xd8',b'#?'):
+                      (Path('photos')/name).write_bytes(data)
+                      return True
+                  print('unexpected',data[:100])
+              except Exception as error:
+                  print(url,error)
+              return False
+          grab('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_puresky_2k.hdr','seine-clear.hdr')
+          photos={
+              'tower-west.jpg':'View_of_the_Tower_Bridge_from_the_Thames_from_northwest._London.jpg',
+              'tower-east.jpg':'Tower_Bridge_spanning_the_River_Thames_in_London_under_a_clear_blue_sky.jpg',
+              'orsay.jpg':"Musée_d'Orsay_seen_from_the_River_Seine.jpg"
+          }
+          for filename,title in photos.items():
+              h=hashlib.md5(title.encode()).hexdigest()
+              q=quote(title)
+              stem=f'{h[0]}/{h[:2]}/{q}'
+              urls=['https://thumb.wikimedia.org/wikipedia/commons/thumb/'+stem+'/3840px-'+q,
+                    'https://thumb.wikimedia.org/wikipedia/commons/thumb/'+stem+'/1280px-'+q]
+              for url in urls:
+                  if grab(url,filename):break
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fonti-luce
+          path: photos/
+          if-no-files-found: error
