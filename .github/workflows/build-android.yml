@@ -28,6 +28,10 @@ on:
       - 'ci/river-closeup/**'
       - 'ci/river-closeup-credits.html'
       - 'ci/paris-3d/**'
+      - 'ci/architecture*'
+      - 'ci/photographic-*.patch'
+      - 'ci/prepare-rose.py'
+      - 'ci/xr-traffic.test.mjs'
 permissions:
   contents: read
   statuses: write
