@@ -10,7 +10,15 @@
  const online = byId('riverOnline');
  const player = byId('riverOnlinePlayer');
  for (const link of dialog.querySelectorAll('a[target]')) {
-  if (window.Android) link.removeAttribute('target');
+  if (window.Android) {
+   link.removeAttribute('target');
+   if (link.dataset.youtube && typeof window.Android.showRiverPlayer === 'function') {
+    link.addEventListener('click', event => {
+     event.preventDefault();
+     window.Android.showRiverPlayer(link.dataset.youtube);
+    });
+   }
+  }
   else if (link.dataset.youtube && location.protocol !== 'file:') {
    link.addEventListener('click', event => {
     event.preventDefault();

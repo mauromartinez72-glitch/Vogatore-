@@ -36,6 +36,7 @@ on:
       - 'ci/prepare-materials.py'
 permissions:
   contents: read
+  actions: read
   statuses: write
 jobs:
   build:
@@ -87,20 +88,26 @@ jobs:
           python3 ci/patch_v260_riverfront.py
           python3 ci/patch_v270_xr.py
           python3 ci/patch_v280_architecture.py
-      - name: Ricostruisci i quartieri con sagome rilevate
+      - name: Recupera la scena 2.10.0 verificata
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47146859812
+          name: Vogata-2.10.0-WebXR
+          path: base-web
+      - name: Recupera le riprese autorizzate
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47151576359
+          name: filmati-pexels
+          path: real-video
+      - name: Aggiungi le riprese alla scena esistente
         run: |
-          python3 -m venv "$RUNNER_TEMP/vogata-geo"
-          "$RUNNER_TEMP/vogata-geo/bin/pip" install overturemaps
-          mkdir -p "$RUNNER_TEMP/vogata-data"
-          "$RUNNER_TEMP/vogata-geo/bin/overturemaps" download --release=2026-11-18.0 --bbox=2.261,48.831,2.364,48.874 -f geojson --type=building -o "$RUNNER_TEMP/vogata-data/seine.geojson" &
-          paris=$!
-          "$RUNNER_TEMP/vogata-geo/bin/overturemaps" download --release=2026-11-18.0 --bbox=-0.139,51.488,0.008,51.519 -f geojson --type=building -o "$RUNNER_TEMP/vogata-data/thames.geojson" &
-          london=$!
-          wait "$paris"
-          wait "$london"
-          python3 ci/patch_v290_survey.py "$RUNNER_TEMP/vogata-data"
-          python3 ci/patch_v300_daylight.py
-          python3 ci/patch_v310_real_rivers.py
+          echo 'f7695e5e472e9d387e587b1cef8e32a6406af682f3c1a54702576286a220b403  base-web/Vogata-2.10.0-WebXR.zip' | sha256sum -c
+          unzip -oq base-web/Vogata-2.10.0-WebXR.zip -d source/dist
+          cp -a source/dist/app/. source/android/phone/src/main/assets/
+          python3 ci/patch_v310_real_rivers.py real-video
       - name: Sincronizza motore 3D nell'app Android e aggiorna versione
         run: |
           cp source/dist/app/lake-model.js source/dist/app/model3d.js source/android/phone/src/main/assets/

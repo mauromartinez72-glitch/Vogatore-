@@ -5,17 +5,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.request import Request, urlopen
 
 ci = Path(__file__).resolve().parent
-local = len(sys.argv) > 1
+local = "--local" in sys.argv
+film_sources = Path(sys.argv[1])
 root = Path("realwork" if local else "source")
 app = root / "dist/app"
 native = root / "android/phone/src/main"
 assets = native / "assets"
-films = {
-    "tamigi": (35286692, "1778bd095d59ad43049368753f246028d12b5ba2d251a19b28e363b0e6f15517"),
-}
+films = {"tamigi": "1778bd095d59ad43049368753f246028d12b5ba2d251a19b28e363b0e6f15517"}
+
 
 def replace(text, old, new):
     if text.count(old) != 1:
@@ -47,15 +46,9 @@ vr.write_text(replace(vr.read_text().replace("VOGATA 2.10.0", "VOGATA 2.11.0"),
 video_dir = app / "media/riprese"
 video_dir.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory() as temp_dir:
-    for name, (identifier, digest) in films.items():
+    for name, digest in films.items():
         raw = Path(temp_dir) / (name + ".mp4")
-        if local:
-            shutil.copyfile(Path("realwork/filmati") / raw.name, raw)
-        else:
-            url = f"https://www.pexels.com/download/video/{identifier}/"
-            request = Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"})
-            with urlopen(request, timeout=100) as response, raw.open("wb") as target:
-                shutil.copyfileobj(response, target)
+        shutil.copyfile(film_sources / raw.name, raw)
         if sha256(raw.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Il filmato {name} è cambiato alla fonte")
         subprocess.run(["ffmpeg","-v","error","-nostdin","-y","-i",str(raw),
@@ -82,4 +75,6 @@ if not local:
     }
     return true
    }'''
-    activity.write_text(replace(activity.read_text(),old,new))
+    code = replace(activity.read_text(), old, new)
+    native_player = (ci / "river-player.kt.inc").read_text()
+    activity.write_text(replace(code, " inner class Bridge {", " inner class Bridge {\n" + native_player))
