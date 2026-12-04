@@ -1,0 +1,58 @@
+Vogata sul lago 1.6 — risorse incluse
+
+Legno: Wood Floor Deck, Poly Haven (Dimitrios Savva).
+https://polyhaven.com/a/wood_floor_deck
+Diffuse, normal OpenGL e roughness, risoluzione 512 ottimizzata da sorgenti 1K, file ufficiali Poly Haven.
+Licenza CC0: https://polyhaven.com/license
+
+Illuminazione/cielo fotografico: Shudu Lake, Poly Haven (lone_monk).
+https://polyhaven.com/a/shudu_lake
+HDRI ufficiale ridotto a 256 pixel per sola illuminazione; cielo fotografico 2048 ricavato dal JPG tonemapped ufficiale, ritagliato nello shader per escludere le rive statiche. Licenza CC0: https://polyhaven.com/license
+
+Ambiente d'acqua: Sea and river wave sounds, OpenGameArt.
+https://opengameart.org/content/sea-and-river-wave-sounds
+File VistulaShort_0.mp3: registrazione sul fiume Vistola. La pagina della risorsa indica CC0. Estratto 24 secondi, filtrato e normalizzato per uso come sottofondo; non è una registrazione effettuata sul lago mostrato.
+
+Ingresso/uscita pale: Water Waves, transitking, caricato da qubodup su OpenGameArt.
+https://opengameart.org/content/water-waves
+File wave_01_cc0-11505__transitking__wavesound.flac, CC0. Estratti d'acqua filtrati e normalizzati, sincronizzati con le pale; non sono riprese sonore di questi specifici remi.
+
+Normale dell'acqua: mappa periodica generata matematicamente dal progetto.
+Geometria della barca, remi, interfaccia, programmi e gestione audio: codice originale del progetto.
+Three.js r170: MIT, file vendor/THREE-LICENSE.txt. Water e RGBELoader dalla stessa versione ufficiale; percorso import adattato alla distribuzione locale.
+
+
+Risorse fotografiche del paesaggio, versione 1.6
+CC0 assets sourced directly from Poly Haven APIs and official downloadable files.
+License: https://polyhaven.com/license — includes redistribution within products.
+
+Tree Small 02 — Rico Cilliers
+https://polyhaven.com/a/tree_small_02
+https://api.polyhaven.com/files/tree_small_02
+Official glTF geometry and photographic trunk, branches, leaf textures. Leaf alpha restored from original RGBA PNG (the published glTF JPEG lacked alpha). Preferred mobile model tree_small_02_cards.glb: trunk2,000 and branches3,000triangles; all30,250 original disconnected canopy leaf/twig components reconstructed as2triangle UV-fitted cards (60,500 canopy triangles,65,500 total). Original photographic UVs and alpha retained; per-component fit median1.87mm,99th percentile9.12mm. Compared renders: original canopy coverage48,954pixels, reconstructed48,626pixels (99.3%). The alternative tree_small_02.glb thin decimated model is NOT recommended and should not ship. Texture albedo1024, normal512, ORM256; leaf PNG palette optimized and MASK alpha cutoff0.4. No DRM or proprietary model.
+Tree impostor atlas: rendered from the original full-detail tree (2,062,487 triangles), Cycles CPU, transparent background,12 samples, natural sky+sun. This is a bake of the licensed source model and photographic textures, not a generated illustration. View angles and bounding data in tree-impostor.json. Atlas1024 with four512 views0/90/180/270: top-left/top-right/bottom-left/bottom-right. PNG suggested smaller than WebP in this case.
+
+Rock Moss Set 01 — Kless Gyzen
+https://polyhaven.com/a/rock_moss_set_01
+https://api.polyhaven.com/files/rock_moss_set_01
+Six variants with photographic textures, decimated to ~1,800triangles each. Albedo1024, normal512, rough256. Six source nodes include their individual placement transforms; normalize each variant before instancing in scene.
+
+Dry River Pebbles — Amal Kumar
+https://polyhaven.com/a/dry_river_pebbles
+https://api.polyhaven.com/files/dry_river_pebbles
+shore-diff.jpg1024, shore-nor_gl.jpg512, shore-rough.jpg256; resized from official1k photographic maps.
+
+Technical processing scripts optimize.py, repack.py, bake.py and logs retained one directory above. All original downloads are kept untouched in source subdirectories.
+
+Aerial Grass Rock — Poly Haven
+https://polyhaven.com/a/aerial_grass_rock
+https://polyhaven.com/license
+Mappe fotografiche diffuse 1024, normali512 e roughness256 ottimizzate dai file ufficiali1k. Licenza CC0.
+
+Le viste lontane degli alberi sono bake del modello completo con texture fotografiche; i modelli vicini mantengono tronco, rami e tutti gli elementi originali della chioma. Dettaglio progressivo per limitare il carico grafico. Il cielo contiene solo la porzione fotografica di nuvole, non un fondale di rive immobili. Terreno e rocce hanno mappe fotografiche; acqua, barca e remi sono renderizzati in tempo reale con materiali fisici.
+
+Studio O: bark-v7.jpg, trout-v7.png and eagle-atlas-v7.png were generated with imagegen for this same project in revision v7. Reused without modification. Trout and eagle are alpha photographic-style assets on animated planes, not rigged 3D animals. Buoys, branches, logs, moored boats, pontoon and jetties use authored 3D geometry.
+
+Studio P replaces the older ambient.mp3, entry.mp3 and exit.mp3 files referenced above with extracts from real video; birds.mp3, entry2.mp3 and exit2.mp3 added. Current sources and edits: audio-sources-P.json and ../audio-credits.html. Lake: ForeverFlying (CC BY 4.0); rowing clips: Pittigrilli (CC BY-SA 4.0, adapted clips under same license); birds: Akum20 (CC0 1.0). The prior CC0 sound-source descriptions are historical and do not apply to the replaced Studio P files.
+
+Studio Q: boat-larch-v5.jpg and water-film-v6.png reused unchanged from earlier project assets. Both are photographic-style images generated with imagegen for this project, not measured material scans or captured fluid footage. Boat shading derives slight visual relief and roughness variation from the wood image. The water-film asset is deformed in 3D following the actual lower edge of the blade. Underwater blade visibility uses a tinted depth-attenuated overlay with approximate apparent depth, not general-purpose optical refraction.

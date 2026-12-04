@@ -1,0 +1,144 @@
+{
+  "revision": "Studio P",
+  "extractedFromRealVideo": true,
+  "sampleRate": 44100,
+  "sources": [
+    {
+      "local": "lake-real.webm",
+      "title": "Ambiance at Marlu Lake in Thompson Park, Monmouth County, New Jersey.webm",
+      "author": "ForeverFlying",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Ambiance_at_Marlu_Lake_in_Thompson_Park,_Monmouth_County,_New_Jersey.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/96/Ambiance_at_Marlu_Lake_in_Thompson_Park%2C_Monmouth_County%2C_New_Jersey.webm/Ambiance_at_Marlu_Lake_in_Thompson_Park%2C_Monmouth_County%2C_New_Jersey.webm.240p.vp9.webm",
+      "sha256": "574919908fa8af03ff916105194ead88c3bcde4475abcc351c5f05cf85e21c67",
+      "size": 1558528
+    },
+    {
+      "local": "rowing-real.webm",
+      "title": "Video of man rowing in a professional sport rowing boat at Regattastrecke Oberschleißheim, Germany.webm",
+      "author": "Pittigrilli",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Video_of_man_rowing_in_a_professional_sport_rowing_boat_at_Regattastrecke_Oberschleißheim,_Germany.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/e/e2/Video_of_man_rowing_in_a_professional_sport_rowing_boat_at_Regattastrecke_Oberschlei%C3%9Fheim%2C_Germany.webm",
+      "sha256": "beecadbe8a84048f160ffb4f710c61d86626cdfa5003ae1fafa8aa69afe11295",
+      "size": 15162769
+    },
+    {
+      "local": "birds-real.webm",
+      "title": "Image of birds chirping in a farm.webm",
+      "author": "Akum20",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Image_of_birds_chirping_in_a_farm.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Image_of_birds_chirping_in_a_farm.webm",
+      "sha256": "9a1f036f81c0b4548214d886c5b736ef12f60f05ac673dced80f201888594e74",
+      "size": 17273329
+    }
+  ],
+  "clips": [
+    {
+      "file": "ambient.mp3",
+      "duration": 25.0,
+      "peak": 0.6000000238418579,
+      "rms": 0.055437393486499786,
+      "sha256": "9cccc37f27a422d2c98e6e892cef0896ef8280a58442ea35f068063a5c79941c",
+      "source": "lake-real.webm",
+      "start": 2,
+      "end": 29,
+      "processing": "100–6500 Hz bandpass; 2 s tail/head crossfade; peak normalized to 0.60; 25 s loop"
+    },
+    {
+      "file": "birds.mp3",
+      "duration": 18.5,
+      "peak": 0.44999998807907104,
+      "rms": 0.0263285581022501,
+      "sha256": "265bebeb40fc42b5bfa49f356eca6197bc588ce303e520342f11add0cba4bc55",
+      "source": "birds-real.webm",
+      "segments": [
+        [
+          4,
+          14
+        ],
+        [
+          16,
+          27
+        ]
+      ],
+      "processing": "Two segments avoiding large recording transients; 1400–9000 Hz bandpass; 1 s join crossfade and 1.5 s loop crossfade; peak normalized to 0.45; 18.5 s loop"
+    },
+    {
+      "file": "entry.mp3",
+      "duration": 0.56,
+      "peak": 0.7200000286102295,
+      "rms": 0.1191631555557251,
+      "sha256": "f73470318fbd1ce443d7e5579483f9843d00ea15eadfe1973f4e933c289b99aa",
+      "source": "rowing-real.webm",
+      "start": 2.43,
+      "end": 2.99,
+      "processing": "180–6500 Hz bandpass; peak normalization; 12 ms onset fade, 85 ms tail fade; no synthesized splash"
+    },
+    {
+      "file": "entry2.mp3",
+      "duration": 0.56,
+      "peak": 0.7200000286102295,
+      "rms": 0.062012627720832825,
+      "sha256": "bb652e11c6a3889f30ca55e0b16ae23887b3536986e100425842974d50611d3f",
+      "source": "rowing-real.webm",
+      "start": 4.48,
+      "end": 5.04,
+      "processing": "180–6500 Hz bandpass; peak normalization; 12 ms onset fade, 85 ms tail fade; no synthesized splash"
+    },
+    {
+      "file": "exit.mp3",
+      "duration": 0.67,
+      "peak": 0.5299999713897705,
+      "rms": 0.10291322320699692,
+      "sha256": "ed31ba960ec5037b09aada274c815f3b028114e49e175b26dd14c5d941905997",
+      "source": "rowing-real.webm",
+      "start": 3.0,
+      "end": 3.67,
+      "processing": "180–6500 Hz bandpass; peak normalization; 12 ms onset fade, 85 ms tail fade; no synthesized splash"
+    },
+    {
+      "file": "exit2.mp3",
+      "duration": 0.72,
+      "peak": 0.5299999713897705,
+      "rms": 0.04854976013302803,
+      "sha256": "be701ce4f8539b0c8f364b6e6bf78feb438f5975767f278aa59157e461afd3c9",
+      "source": "rowing-real.webm",
+      "start": 5.08,
+      "end": 5.8,
+      "processing": "180–6500 Hz bandpass; peak normalization; 12 ms onset fade, 85 ms tail fade; no synthesized splash"
+    }
+  ],
+  "runtimeMix": {
+    "master": 0.55,
+    "ambient": 0.3,
+    "birds": 0.14,
+    "effects": 0.9,
+    "limiterThresholdDb": -3
+  },
+  "note": "The recordings are real but are not recordings of the virtual lake. Filtering and timing adaptation are documented; extracted rowing clips retain CC BY-SA 4.0. Rendered preview audio timing follows actual per-blade wet fractions.",
+  "archivedAudio": [
+    {
+      "file": "source-audio/birds-real.flac",
+      "sha256": "c2853f49cc0b4a8fe23a223766c3d90307cd7768996e2b28704e024d1057a6fc",
+      "size": 1942959,
+      "description": "Unfiltered decoded audio extracted from the video identified by matching local basename in sources."
+    },
+    {
+      "file": "source-audio/lake-real.flac",
+      "sha256": "f766d3517dedda882695bd91f39992ffed69bef08bacedc0a34d2a3b8cc008c9",
+      "size": 5382422,
+      "description": "Unfiltered decoded audio extracted from the video identified by matching local basename in sources."
+    },
+    {
+      "file": "source-audio/rowing-real.flac",
+      "sha256": "f646c2e0f08c5658f53f82e5c31b2b31855059b8f8470001e6c8046499e6b1e2",
+      "size": 1221460,
+      "description": "Unfiltered decoded audio extracted from the video identified by matching local basename in sources."
+    }
+  ]
+}

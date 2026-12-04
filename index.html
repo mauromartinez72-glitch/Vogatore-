@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#092630"><title>Vogata VR</title>
+<meta name="description" content="Vogata in realtà virtuale per Meta Quest: lago alpino, Senna e Tamigi.">
+<link rel="stylesheet" href="vr.css"></head>
+<body>
+<canvas id="vrScene" aria-hidden="true"></canvas>
+<main class="shell">
+ <header class="top">
+  <div><h1>Vogata <span>VR</span></h1><p class="sub">Siediti sul vogatore, indossa il visore ed entra.</p></div>
+  <div class="enter-box">
+   <button id="enterVR" class="enter" disabled>Caricamento…</button>
+   <p id="xrState" class="hint">Controllo del visore…</p>
+  </div>
+ </header>
+
+ <section class="card">
+  <h2>Scenario</h2>
+  <div class="chips" id="places" role="radiogroup" aria-label="Scenario">
+   <button data-place="lake" role="radio">Lago alpino</button>
+   <button data-place="seine" role="radio">Senna · Parigi</button>
+   <button data-place="thames" role="radio">Tamigi · Londra</button>
+  </div>
+  <p id="sceneState" class="hint">Preparazione dello scenario…</p>
+ </section>
+
+ <section class="card">
+  <h2>Allenamento</h2>
+  <label class="field">Programma<select id="program"></select></label>
+  <p id="programInfo" class="hint"></p>
+  <div class="switches">
+   <label class="switch"><input type="checkbox" id="ghostOn" checked><span>Barca fantasma (miglior sessione precedente)</span></label>
+   <label class="switch"><input type="checkbox" id="cuesOn" checked><span>Segnali sonori al cambio fase</span></label>
+   <label class="switch"><input type="checkbox" id="autoStart" checked><span>Avvio e pausa automatici con la vogata</span></label>
+  </div>
+ </section>
+
+ <section class="card">
+  <h2>Cadenza</h2>
+  <p class="hint">Nel visore la cadenza si ricava dal movimento avanti-indietro della testa: tieni il visore ben fermo sulla testa. Precisione indicativa.</p>
+  <div id="btRower" hidden><button id="rowerConnect" class="secondary">Collega vogatore Bluetooth (FTMS)</button><p id="rowerState" class="hint"></p></div>
+  <p id="noBt" class="hint" hidden>Il browser del Quest non supporta il Bluetooth web: per un vogatore Bluetooth usa l'app Vogata sul telefono.</p>
+ </section>
+
+ <section class="card">
+  <h2>Battito cardiaco</h2>
+  <label class="field">Token Pulsoid<input id="pulsoidToken" type="password" autocomplete="off" spellcheck="false" placeholder="Incolla il token di accesso"></label>
+  <div class="row"><button id="pulsoidSave" class="secondary">Collega Pulsoid</button><button id="pulsoidClear" class="ghost">Rimuovi</button></div>
+  <p id="pulsoidState" class="hint">Il token resta solo su questo visore.</p>
+  <div id="btHeart" hidden><button id="heartConnect" class="secondary">Collega fascia o orologio Bluetooth</button><p id="heartState" class="hint"></p></div>
+ </section>
+
+ <section class="card">
+  <h2>Profilo per le zone</h2>
+  <div class="grid">
+   <label class="field">Età<input id="age" type="number" min="10" max="100" inputmode="numeric"></label>
+   <label class="field">Battito a riposo<input id="rest" type="number" min="35" max="110" inputmode="numeric"></label>
+   <label class="field">Battito massimo<input id="max" type="number" min="120" max="230" inputmode="numeric" placeholder="stimato"></label>
+   <label class="field">Peso (kg)<input id="weight" type="number" min="30" max="250" inputmode="numeric"></label>
+   <label class="field">Sesso<select id="sex"><option value="">—</option><option value="m">Uomo</option><option value="f">Donna</option></select></label>
+  </div>
+  <p id="zonesInfo" class="hint"></p>
+ </section>
+
+ <section class="card">
+  <h2>Storico</h2>
+  <ol id="history" class="history"></ol>
+ </section>
+
+ <section class="card tips">
+  <h2>Prima di entrare</h2>
+  <ul>
+   <li>Nel Guardian scegli <b>Confine stazionario</b>: resti seduto sul vogatore.</li>
+   <li>Appoggia i controller: avvio e pausa partono da soli quando inizi a vogare. Con il controller punta il pannello per i pulsanti.</li>
+   <li>Se la vista è storta, premi <b>Ricentra</b> sul pannello guardando verso i piedi.</li>
+   <li>Se il fiume è pesante, la grafica si alleggerisce da sola per restare fluida.</li>
+  </ul>
+  <p class="hint"><a href="audio-credits.html">Crediti audio</a> · three.js con licenza MIT</p>
+ </section>
+</main>
+<script src="signals.js"></script><script src="training.js"></script><script src="rowing.js"></script><script src="navigation.js"></script><script src="audio-events.js"></script><script src="sound.js"></script>
+<script>window.lakeState={speed:0,visualSpeed:0,cadence:0,strokeAt:0,running:false,demo:false};</script>
+<script type="module" src="vr-app.js"></script>
+</body></html>
